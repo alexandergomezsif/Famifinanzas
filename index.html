@@ -17,7 +17,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Famifinanzas">
   <meta name="theme-color" content="#4f46e5">
-  <link rel="stylesheet" href="css/style.css?v=3.8.0">
+  <link rel="stylesheet" href="css/style.css?v=3.9.0">
   <!-- Chart.js para visualizaciones gráficas interactivas -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
@@ -75,6 +75,8 @@
         <span class="save-label">Guardar</span>
         <span class="save-dot" aria-hidden="true"></span>
       </button>
+
+      <span id="presence-pill" class="presence-pill" hidden role="status"><span class="presence-dot" aria-hidden="true"></span><span class="presence-text"></span></span>
 
       <span class="month-pill-badge" id="current-month-display">Cargando...</span>
 
@@ -143,6 +145,7 @@
           <div>
             <h2>Resumen del Mes</h2>
             <p class="view-desc">Visión integral del balance financiero, metas y estado mensual.</p>
+            <p id="dash-last-update" class="last-update" hidden></p>
           </div>
         </div>
 
@@ -498,33 +501,22 @@
             <p class="card-text" style="margin-bottom: 1rem;">
               Cada cambio (integrantes, obligaciones, pagos, ahorro y comprobantes) se guarda en el Google Drive de la familia.
               Si no hay internet, se guarda en este dispositivo y se sube al volver la conexión.
+              El acceso de cada persona se aprueba por correo.
             </p>
             <p id="cloud-status-detail" class="cloud-status-detail"></p>
             <div class="settings-action-row">
               <button type="button" id="cloud-sync-now-btn" class="btn btn-primary" onclick="FamiCloud.sync()" disabled>Sincronizar ahora</button>
               <button type="button" id="cloud-disconnect-btn" class="btn btn-secondary" onclick="FamiCloud.disconnect()" disabled>Cerrar sesión en este dispositivo</button>
             </div>
-            <details class="cloud-advanced">
-              <summary>Conexión manual con clave (avanzado)</summary>
-            <form id="form-cloud-settings" onsubmit="FamiCloud.handleConnectForm(event)" autocomplete="off">
-              <div class="form-group">
-                <label for="cloud-url">URL de la aplicación web de Apps Script (termina en /exec):</label>
-                <input type="url" id="cloud-url" class="form-input" placeholder="https://script.google.com/macros/s/.../exec" required>
-              </div>
-              <div class="form-group">
-                <label for="cloud-token">Clave de acceso (la muestra configurarFamifinanzas en Apps Script):</label>
-                <input type="password" id="cloud-token" class="form-input" placeholder="Clave de acceso" required>
-              </div>
-              <div class="form-group">
-                <label for="cloud-author">¿Quién usa este dispositivo? (queda registrado en la bitácora):</label>
-                <input type="text" id="cloud-author" class="form-input" list="cloud-author-options" placeholder="Ej: Alex" required>
-                <datalist id="cloud-author-options"></datalist>
-              </div>
-              <div class="settings-action-row">
-                <button type="submit" id="cloud-connect-btn" class="btn btn-secondary">Conectar con clave</button>
-              </div>
-            </form>
-            </details>
+          </div>
+
+          <div class="content-card" id="activity-card">
+            <div class="card-header activity-card-header">
+              <h3>Historial de Actividad</h3>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="FamiCloud.loadActivity()">Actualizar</button>
+            </div>
+            <p class="card-text">Últimos 40 movimientos de la familia: quién creó, modificó o eliminó cada registro y cuándo.</p>
+            <div id="activity-list" class="activity-list"></div>
           </div>
 
           <div class="content-card">
@@ -1182,9 +1174,8 @@
 
       <div class="backup-modal-body">
         <p class="backup-cloud-hint">
-          Para no depender de este archivo, active la <strong>Sincronización en la Nube</strong> en Configuración:
-          después de activarla, el botón Guardar sube todo a Google Drive y los datos se recuperan en cualquier dispositivo.
-          <button type="button" class="btn btn-primary btn-sm" onclick="app.closeModal('modal-backup'); app.switchTab('settings'); if (window.FamiCloud) FamiCloud.fillSettingsForm(); document.getElementById('cloud-settings-card').scrollIntoView({behavior: 'smooth'});">Configurar la nube</button>
+          Para no depender de este archivo, ingrese con su correo: después el botón Guardar sube todo a Google Drive y los datos se recuperan en cualquier dispositivo.
+          <button type="button" class="btn btn-primary btn-sm" onclick="app.closeModal('modal-backup'); if (window.FamiCloud) FamiCloud.showGate('form');">Ingresar con mi correo</button>
         </p>
         <!-- 1. Guardar y Exportar -->
         <div class="backup-card-group">
@@ -1388,8 +1379,8 @@
     </div>
   </div>
 
-  <script src="js/app.js?v=3.8.1"></script>
-  <script src="js/cloud-sync.js?v=3.8.0"></script>
+  <script src="js/app.js?v=3.9.0"></script>
+  <script src="js/cloud-sync.js?v=3.9.0"></script>
   <script>
     // Registro del Service Worker para habilitar la instalación como PWA
     if ('serviceWorker' in navigator) {

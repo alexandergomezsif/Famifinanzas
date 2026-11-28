@@ -143,6 +143,8 @@ function doPost(e) {
       case 'uploadAttachment': return responder_(accionSubirAdjunto_(props, req));
       case 'getAttachment': return responder_(accionLeerAdjunto_(props, req));
       case 'backupDevice': return responder_(accionRespaldoDispositivo_(props, req));
+      case 'activity': return responder_(accionActividad_(props, req));
+      case 'presence': return responder_(accionPresencia_(req, sesion));
       default: return responder_({ ok: false, error: 'Acción no reconocida: ' + req.action });
     }
   } catch (err) {
@@ -487,6 +489,71 @@ function hash_(texto) {
 
 function escHtml_(s) {
   return String(s === undefined || s === null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+/**
+ * Presencia en línea: cada dispositivo abierto avisa cada ~40 s en qué sección está y si está editando.
+ * Se guarda en la caché del script (no en hojas) y se descarta a los 90 s sin noticias.
+ */
+function accionPresencia_(req, sesion) {
+  var cache = CacheService.getScriptCache();
+  var lock = LockService.getScriptLock();
+  var mapa = {};
+  var ahora = Date.now();
+  var clave = texto_(req.deviceId, 40) || 'sin-id';
+  if (lock.tryLock(5000)) {
+    try {
+      try { mapa = JSON.parse(cache.get('presencia') || '{}'); } catch (err) { mapa = {}; }
+      Object.keys(mapa).forEach(function (k) { if (ahora - mapa[k].t > 90000) delete mapa[k]; });
+      if (req.leaving) {
+        delete mapa[clave];
+      } else {
+        mapa[clave] = {
+          n: texto_(sesion.nombre || req.author, 60) || 'Sin nombre',
+          d: texto_(req.device, 60),
+          s: texto_(req.section, 40),
+          e: !!req.editing,
+          t: ahora
+        };
+      }
+      cache.put('presencia', JSON.stringify(mapa), 300);
+    } finally {
+      lock.releaseLock();
+    }
+  }
+  var otros = Object.keys(mapa).filter(function (k) { return k !== clave; }).map(function (k) {
+    var m = mapa[k];
+    return { name: m.n, device: m.d, section: m.s, editing: m.e, secondsAgo: Math.round((ahora - m.t) / 1000) };
+  });
+  return { ok: true, online: otros };
+}
+
+/** Últimos movimientos de la bitácora (más recientes primero) para el historial dentro de la app. */
+function accionActividad_(props, req) {
+  var limite = Math.min(Math.max(Number(req.limit) || 40, 1), 200);
+  var ss = SpreadsheetApp.openById(props.getProperty('SHEET_ID'));
+  var hoja = ss.getSheetByName('Bitacora');
+  var n = hoja.getLastRow();
+  var items = [];
+  if (n >= 2) {
+    var desde = Math.max(2, n - limite + 1);
+    var datos = hoja.getRange(desde, 1, n - desde + 1, 8).getValues();
+    for (var i = datos.length - 1; i >= 0; i--) {
+      var f = datos[i];
+      items.push({
+        at: f[0] instanceof Date ? Utilities.formatDate(f[0], FAMI.ZONA, "yyyy-MM-dd'T'HH:mm:ss") : String(f[0]),
+        version: Number(f[1]) || 0, author: String(f[2]), device: String(f[3]),
+        action: String(f[4]), entity: String(f[5]), description: String(f[7])
+      });
+    }
+  }
+  return {
+    ok: true,
+    version: Number(props.getProperty('VERSION') || 0),
+    updatedAt: props.getProperty('UPDATED_AT') || '',
+    updatedBy: props.getProperty('UPDATED_BY') || '',
+    items: items
+  };
 }
 
 /** Guarda en Drive una copia del estado que tenía un dispositivo antes de conectarse (no se pierde nada). */

@@ -284,6 +284,9 @@ class FinanceApp {
   constructor() {
     this.STORAGE_KEY = 'family_finance_data_v1';
     this.state = this.loadInitialState();
+    // La app siempre abre en el mes actual (antes abría en el último mes consultado y los pagos
+    // terminaban registrados en la hoja de un mes anterior).
+    this.state.currentMonth = this.getTodayMonth();
     this.charts = {};
     this.tempAttachment = null;
     this.activeDebtSimulationId = null;
@@ -849,6 +852,12 @@ class FinanceApp {
     return out;
   }
 
+  /** Mes actual en formato AAAA-MM según la fecha local del dispositivo */
+  getTodayMonth() {
+    const t = new Date();
+    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`;
+  }
+
   /** true si el mes visible ya pasó (sus pendientes están vencidos) */
   isPastMonth(month) {
     const t = new Date();
@@ -908,7 +917,9 @@ class FinanceApp {
     const form = document.querySelector('#modal-payment form');
     if (form && form.reportValidity()) {
       form.requestSubmit();
-      this.showToast('Pago registrado.', 'ok');
+      const ya = Object.values(this.state.payments).flat().find(p => p.id === paymentId);
+      if (ya && ya.status === 'paid') this.showToast('Pago registrado.', 'ok');
+      else this.closeModal('modal-payment');
     }
   }
 
@@ -2414,6 +2425,18 @@ class FinanceApp {
       const ob = this.state.obligations.find(o => o.id === payObj.obligationId);
       const isVencido = ob && ob.paymentTiming === 'vencido';
 
+      // Aviso: fecha de pago de un mes distinto a la hoja que se está registrando
+      if (status === 'paid' && !isVencido && date && date.slice(0, 7) !== this.state.currentMonth) {
+        const mesFecha = this.formatMonthDisplay(date.slice(0, 7));
+        const mesHoja = this.formatMonthDisplay(this.state.currentMonth);
+        const seguir = confirm(
+          `La fecha del pago es de ${mesFecha}, pero está registrándolo en la hoja de ${mesHoja}.\n\n` +
+          `Aceptar: guardarlo en ${mesHoja} (por ejemplo, un pago atrasado de ese mes).\n` +
+          `Cancelar: revisar; cambie de mes con las flechas de "Registro de Pagos".`
+        );
+        if (!seguir) return;
+      }
+
       const updatedPayObj = {
         ...payObj,
         status,
@@ -2815,6 +2838,7 @@ class FinanceApp {
 
     // Normalizar y migrar el estado recibido con retrocompatibilidad automática
     const migrated = this.normalizeAndMigrateState(imported);
+    migrated.currentMonth = this.getTodayMonth();
 
     const peopleCount = migrated.people.length;
     const obCount = migrated.obligations.length;

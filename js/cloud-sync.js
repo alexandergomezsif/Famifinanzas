@@ -390,6 +390,7 @@
         return;
       }
       this.sync();
+      this.startPresence();
       if (!this.poller) {
         this.poller = setInterval(() => {
           if (document.visibilityState === 'visible' && navigator.onLine !== false) this.sync();
@@ -398,6 +399,14 @@
     }
 
     registerGlobalListeners() {
+      document.addEventListener('click', ev => {
+        const nav = ev.target.closest && ev.target.closest('.nav-item[data-tab="settings"]');
+        if (nav) setTimeout(() => this.loadActivity(), 50);
+        if (ev.target.closest && ev.target.closest('.nav-item')) {
+          clearTimeout(this.presenceDebounce);
+          this.presenceDebounce = setTimeout(() => this.heartbeat(), 1500);
+        }
+      });
       window.addEventListener('online', () => { if (this.isConfigured()) this.sync(); });
       window.addEventListener('offline', () => { if (this.isConfigured()) this.setStatus('offline', 'Sin conexión. Los cambios se guardan en este dispositivo y se subirán al volver la red.'); });
       document.addEventListener('visibilitychange', () => {
@@ -429,6 +438,128 @@
       if (this.status === 'ok') return { ok: true, version: base ? base.version : 0 };
       if (this.status === 'offline') return { ok: false, offline: true, message: 'Sin conexión: quedó guardado en este dispositivo y se subirá al volver internet.' };
       return { ok: false, message: 'No se pudo guardar en la nube: ' + (this.lastError || this.message || 'error desconocido') };
+    }
+
+    // ---------- quién está en línea ----------
+    currentSection() {
+      const nombres = { dashboard: 'Panel', people: 'Personas', obligations: 'Obligaciones', payments: 'Pagos', stats: 'Asesor', savings: 'Ahorro', settings: 'Configuración' };
+      return nombres[this.app.state.currentTab] || 'la app';
+    }
+
+    isEditing() {
+      return !!document.querySelector('.modal-overlay.active');
+    }
+
+    async heartbeat(leaving) {
+      if (!this.isConfigured()) return;
+      try {
+        const res = await this.call('presence', {
+          deviceId: this.deviceId(), device: this.deviceLabel().split(' (')[0], section: this.currentSection(),
+          editing: this.isEditing(), author: this.cfg.author || '', leaving: !!leaving
+        }, 15000);
+        this.online = res.online || [];
+      } catch (e) {
+        this.online = [];
+      }
+      this.renderPresence();
+    }
+
+    renderPresence() {
+      const el = document.getElementById('presence-pill');
+      if (!el) return;
+      const otros = this.online || [];
+      if (!this.isConfigured() || !otros.length) {
+        el.hidden = true;
+        return;
+      }
+      el.hidden = false;
+      const editando = otros.filter(o => o.editing);
+      const nombres = [...new Set(otros.map(o => o.name))];
+      el.classList.toggle('presence-editing', editando.length > 0);
+      el.querySelector('.presence-text').textContent = editando.length
+        ? `${editando[0].name} está editando`
+        : `En línea: ${nombres.join(', ')}`;
+      el.title = otros.map(o => `${o.name}${o.device ? ' (' + o.device + ')' : ''}: ${o.editing ? 'editando en' : 'viendo'} ${o.section}`).join('\n');
+      el.setAttribute('aria-label', el.title);
+    }
+
+    startPresence() {
+      if (this.presenceTimer) return;
+      const tick = () => { if (document.visibilityState === 'visible') this.heartbeat(); };
+      tick();
+      this.presenceTimer = setInterval(tick, 40000);
+      window.addEventListener('pagehide', () => {
+        if (!this.isConfigured()) return;
+        try {
+          navigator.sendBeacon(this.cfg.url, JSON.stringify({ action: 'presence', token: this.cfg.token, deviceId: this.deviceId(), leaving: true }));
+        } catch (e) { /* sin sendBeacon */ }
+      });
+    }
+
+    // ---------- historial de actividad ----------
+    recordRemoteMeta(at, by) {
+      if (!at || !this.cfg) return;
+      this.cfg.lastChange = { at: String(at), by: String(by || '') };
+      this.saveJSON(CFG_KEY, this.cfg);
+      this.renderLastUpdate();
+    }
+
+    formatStamp(at) {
+      const m = String(at || '').match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/);
+      return m && this.app.formatDateTime ? this.app.formatDateTime(m[1], m[2]) : String(at || '');
+    }
+
+    renderLastUpdate() {
+      const el = document.getElementById('dash-last-update');
+      if (!el) return;
+      const lc = this.cfg && this.cfg.lastChange;
+      el.textContent = lc ? `Última modificación: ${this.formatStamp(lc.at)}${lc.by ? ' por ' + lc.by : ''}` : '';
+      el.hidden = !lc;
+    }
+
+    describeFields(text) {
+      const nombres = {
+        status: 'estado', amount: 'monto', date: 'fecha', time: 'hora', paidBy: 'pagado por', attachment: 'comprobante',
+        notes: 'notas', name: 'nombre', income: 'ingreso', color: 'color', category: 'categoría', type: 'tipo',
+        responsible: 'responsable', debtDetails: 'datos de la deuda', finishedDate: 'fecha de finalización',
+        finishedNotes: 'notas de finalización', paymentTiming: 'ciclo de cobro', schedule: 'cronograma', goal: 'meta',
+        active: 'activa', householdName: 'nombre del hogar', currency: 'moneda'
+      };
+      return String(text || '').replace(/campos: (.+)$/, (m, lista) => 'cambió: ' + lista.split(', ').map(c => nombres[c] || c).join(', '));
+    }
+
+    async loadActivity() {
+      const box = document.getElementById('activity-list');
+      if (!box) return;
+      if (!this.isConfigured()) {
+        box.innerHTML = '<p class="muted-text">Ingrese con su correo para ver el historial de la familia.</p>';
+        return;
+      }
+      box.innerHTML = '<p class="muted-text">Cargando historial...</p>';
+      try {
+        const res = await this.call('activity', { limit: 40 });
+        this.recordRemoteMeta(res.updatedAt, res.updatedBy);
+        if (!res.items || !res.items.length) {
+          box.innerHTML = '<p class="muted-text">Aún no hay movimientos registrados.</p>';
+          return;
+        }
+        const verbos = { CREAR: 'Creó', MODIFICAR: 'Modificó', ELIMINAR: 'Eliminó', ADJUNTO: 'Subió comprobante', ACCESO: 'Ingreso' };
+        box.innerHTML = res.items.map(it => `
+          <div class="activity-item activity-${escapeHTML(String(it.action).toLowerCase())}">
+            <div class="activity-head">
+              <strong>${escapeHTML(it.author || 'Sin nombre')}</strong>
+              <span class="activity-verb">${escapeHTML(verbos[it.action] || it.action)} · ${escapeHTML(it.entity)}</span>
+              <span class="activity-time">${escapeHTML(this.formatStamp(it.at))}</span>
+            </div>
+            <div class="activity-desc">${escapeHTML(this.describeFields(it.description))}</div>
+          </div>`).join('');
+      } catch (err) {
+        box.innerHTML = '';
+        const p = document.createElement('p');
+        p.className = 'muted-text';
+        p.textContent = 'No se pudo cargar el historial: ' + err.message;
+        box.appendChild(p);
+      }
     }
 
     hasPendingChanges() {
@@ -474,6 +605,7 @@
 
       if (!localChanged) {
         const res = await this.call('pull', { sinceVersion: base.version });
+        this.recordRemoteMeta(res.updatedAt, res.updatedBy);
         if (res.version > base.version && res.state) {
           this.applyIncoming(localAtStart, res.state);
           this.setBase(res.version, res.state);
@@ -537,6 +669,7 @@
           device: this.deviceLabel()
         }, 60000);
         if (res.ok) {
+          this.recordRemoteMeta(res.updatedAt, this.cfg.author || '');
           if (stableStringify(toPush) !== stableStringify(localAtStart)) {
             this.applyIncoming(localAtStart, toPush);
           }
@@ -739,7 +872,7 @@
         const parts = [
           '<strong>' + escapeHTML(labels[this.status] || '') + '</strong>',
           this.message ? escapeHTML(this.message) : '',
-          this.isConfigured() && this.cfg.email ? 'Conectado como: ' + escapeHTML(this.cfg.author || '') + ' (' + escapeHTML(this.cfg.email) + ')' : '',
+          this.isConfigured() ? 'Conectado como: ' + escapeHTML(this.cfg.author || '') + (this.cfg.email ? ' (' + escapeHTML(this.cfg.email) + ')' : ' (administrador)') : '',
           this.isConfigured() && base ? 'Versión en la nube: ' + escapeHTML(base.version) : '',
           this.cfg && this.cfg.lastSync ? 'Última sincronización: ' + escapeHTML(this.cfg.lastSync) : ''
         ].filter(Boolean);
@@ -765,6 +898,7 @@
       this.renderStatus();
     }
 
+    /** Sin uso en la interfaz (la conexión manual con clave se retiró); se conserva solo para soporte técnico. */
     async handleConnectForm(e) {
       e.preventDefault();
       const btn = document.getElementById('cloud-connect-btn');
@@ -792,7 +926,7 @@
     const cloud = new CloudSync(window.app);
     window.FamiCloud = cloud;
     cloud.registerGlobalListeners();
-    const boot = () => { cloud.fillSettingsForm(); cloud.start(); };
+    const boot = () => { cloud.fillSettingsForm(); cloud.renderLastUpdate(); cloud.start(); };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
     else boot();
   }
