@@ -3,7 +3,7 @@
 // Estrategia: RED PRIMERO para los archivos de la app (siempre la última versión si hay internet),
 // copia guardada solo cuando no hay conexión. La librería de gráficos (CDN) se sirve desde la copia.
 // =============================================
-const CACHE_NAME = 'famifinanzas-v3.11.0';
+const CACHE_NAME = 'famifinanzas-v3.11.1';
 const ASSETS = [
   './',
   './index.html',

@@ -18,7 +18,7 @@
   <meta name="apple-mobile-web-app-title" content="Famifinanzas">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
-  <link rel="stylesheet" href="css/style.css?v=3.11.0">
+  <link rel="stylesheet" href="css/style.css?v=3.11.1">
   <!-- Chart.js para visualizaciones gráficas interactivas -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
@@ -65,6 +65,7 @@
         <img src="logofamiliaicono.png" alt="Logo FAMIFINANZAS" class="brand-logo">
       </div>
       <div class="brand-titles">
+        <button type="button" id="app-version-badge" class="app-version-badge" onclick="app.onVersionBadgeClick()" title="Versión de la aplicación">v3.11.1</button>
         <h1 class="app-main-title">FAMIFINANZAS</h1>
         <h2 class="app-family-subtitle" id="app-family-name-display">Familia Gómez Rico</h2>
       </div>
@@ -505,7 +506,7 @@
               <h3>Versión de la Aplicación</h3>
               <button type="button" id="app-update-btn" class="btn btn-primary btn-sm" onclick="app.forceUpdate()">Actualizar a la última versión</button>
             </div>
-            <p class="card-text" id="app-version-text">Versión instalada: 3.11.0</p>
+            <p class="card-text" id="app-version-text">Versión instalada: 3.11.1</p>
             <p class="card-text muted-text">Si alguien ve la aplicación desactualizada (por ejemplo, instalada en el celular), este botón descarga la última versión. Los datos no se borran.</p>
           </div>
 
@@ -599,6 +600,7 @@
         </div>
       </section>
 
+      <footer class="app-footer">Desarrollado por: Alex Gómez A.</footer>
     </main>
   </div>
 
@@ -1394,10 +1396,10 @@
     </div>
   </div>
 
-  <script src="js/app.js?v=3.11.0"></script>
-  <script src="js/cloud-sync.js?v=3.11.0"></script>
+  <script src="js/app.js?v=3.11.1"></script>
+  <script src="js/cloud-sync.js?v=3.11.1"></script>
   <script>
-    window.FAMI_VERSION = '3.11.0';
+    window.FAMI_VERSION = '3.11.1';
     // Registro del Service Worker (instalación como app). updateViaCache 'none' obliga a revisar sw.js en cada apertura.
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

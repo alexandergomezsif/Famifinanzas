@@ -887,6 +887,12 @@ class FinanceApp {
     location.replace(url);
   }
 
+  /** Al tocar la versión del encabezado: actualiza si hay versión nueva; si no, vuelve a revisar */
+  onVersionBadgeClick() {
+    if (this.updateAvailable) this.forceUpdate();
+    else this.checkForUpdate().then(() => this.showToast(this.updateAvailable ? 'Hay una versión nueva disponible' : 'Tiene la última versión', 'info'));
+  }
+
   /** Revisa si hay una versión publicada más nueva que la que está corriendo y muestra el aviso. */
   async checkForUpdate() {
     try {
@@ -900,6 +906,14 @@ class FinanceApp {
         : `Versión instalada: ${actual} (la más reciente)`;
       const banner = document.getElementById('update-banner');
       if (banner) banner.hidden = !(data.version && data.version !== actual);
+      this.updateAvailable = !!(data.version && data.version !== actual);
+      const badge = document.getElementById('app-version-badge');
+      if (badge) {
+        badge.textContent = this.updateAvailable ? `v${actual} · Actualizar a v${data.version}` : `v${actual} · Actualizada`;
+        badge.classList.toggle('is-current', !this.updateAvailable);
+        badge.classList.toggle('is-outdated', this.updateAvailable);
+        badge.title = this.updateAvailable ? 'Hay una versión nueva: toque para actualizar' : 'Tiene la última versión';
+      }
     } catch (e) { /* sin conexión: se revisa en la próxima apertura */ }
   }
 
