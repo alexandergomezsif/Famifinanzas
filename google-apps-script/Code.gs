@@ -13,6 +13,7 @@
 var FAMI = {
   NOMBRE_CARPETA: 'FAMIFINANZAS',
   NOMBRE_ADJUNTOS: 'Adjuntos',
+  NOMBRE_COMPROBANTES: 'Comprobantes',
   NOMBRE_HISTORIAL: 'Historial',
   NOMBRE_ESTADO: 'famifinanzas_estado.json',
   NOMBRE_HOJA: 'FAMIFINANZAS_DB',
@@ -40,6 +41,7 @@ function configurarFamifinanzas() {
   var carpeta = obtenerOCrearCarpeta_(props, 'FOLDER_ID', FAMI.NOMBRE_CARPETA, DriveApp.getRootFolder());
   obtenerOCrearCarpeta_(props, 'ATTACH_FOLDER_ID', FAMI.NOMBRE_ADJUNTOS, carpeta);
   obtenerOCrearCarpeta_(props, 'HISTORY_FOLDER_ID', FAMI.NOMBRE_HISTORIAL, carpeta);
+  obtenerOCrearCarpeta_(props, 'COMPROB_FOLDER_ID', FAMI.NOMBRE_COMPROBANTES, carpeta);
 
   if (!archivoExiste_(props.getProperty('STATE_FILE_ID'))) {
     var archivo = carpeta.createFile(FAMI.NOMBRE_ESTADO, '', MimeType.PLAIN_TEXT);
@@ -215,6 +217,7 @@ function accionPush_(props, req) {
     // Lo siguiente es secundario: si falla, el estado ya quedó guardado.
     var avisos = [];
     try { guardarHistorial_(props, json, nuevaVersion); } catch (err) { avisos.push('historial: ' + err.message); }
+    try { ordenarComprobantesCambiados_(props, anterior, req.state); } catch (err) { avisos.push('comprobantes: ' + err.message); }
     try {
       var ss = SpreadsheetApp.openById(props.getProperty('SHEET_ID'));
       registrarBitacora_(ss, calcularCambios_(anterior, req.state), nuevaVersion, autor, dispositivo, marca);
@@ -235,13 +238,14 @@ function accionSubirAdjunto_(props, req) {
   if (bytes.length > FAMI.MAX_ADJUNTO_BYTES) return { ok: false, error: 'El adjunto supera 8 MB.' };
 
   var mes = /^\d{4}-\d{2}$/.test(String(req.month || '')) ? req.month : Utilities.formatDate(new Date(), FAMI.ZONA, 'yyyy-MM');
-  var raiz = DriveApp.getFolderById(props.getProperty('ATTACH_FOLDER_ID'));
-  var carpetaMes = subcarpeta_(raiz, mes);
+  var carpetaMes = carpetaComprobantesMes_(props, mes);
 
   var nombreOriginal = texto_(req.name, 150) || 'comprobante';
-  var prefijo = Utilities.formatDate(new Date(), FAMI.ZONA, 'yyyyMMdd-HHmmss');
-  var nombre = prefijo + '_' + limpiarNombre_(texto_(req.obligationName, 60)) + '_' + limpiarNombre_(nombreOriginal);
-  var blob = Utilities.newBlob(bytes, texto_(req.type, 100) || 'application/octet-stream', nombre);
+  var nombre = nombreComprobante_({
+    date: req.payDate, obligation: req.obligationName, amount: req.amount, paidBy: req.paidByName,
+    originalName: nombreOriginal, type: req.type, month: mes
+  });
+  var blob = Utilities.newBlob(bytes, texto_(req.type, 100) || 'application/octet-stream', nombreUnico_(carpetaMes, nombre));
   var archivo = carpetaMes.createFile(blob);
   archivo.setDescription('FAMIFINANZAS | pago ' + texto_(req.paymentId, 60) + ' | ' + texto_(req.obligationName, 120) + ' | subido por ' + (texto_(req.author, 80) || 'Sin nombre'));
 
@@ -262,7 +266,7 @@ function accionLeerAdjunto_(props, req) {
   if (!/^[A-Za-z0-9_-]{10,}$/.test(id)) return { ok: false, error: 'Identificador de adjunto inválido.' };
   var archivo;
   try { archivo = DriveApp.getFileById(id); } catch (err) { return { ok: false, error: 'El adjunto no existe o fue eliminado.' }; }
-  if (!estaDentroDe_(archivo, props.getProperty('ATTACH_FOLDER_ID'))) {
+  if (!estaDentroDe_(archivo, props.getProperty('ATTACH_FOLDER_ID')) && !estaDentroDe_(archivo, props.getProperty('COMPROB_FOLDER_ID'))) {
     return { ok: false, error: 'El archivo solicitado no pertenece a los adjuntos de FAMIFINANZAS.' };
   }
   var blob = archivo.getBlob();
@@ -563,6 +567,143 @@ function accionRespaldoDispositivo_(props, req) {
   var nombre = 'respaldo_dispositivo_' + limpiarNombre_(texto_(req.author, 40)) + '_' + Utilities.formatDate(new Date(), FAMI.ZONA, 'yyyyMMdd-HHmmss') + '.json';
   carpeta.createFile(nombre, JSON.stringify(req.state), MimeType.PLAIN_TEXT);
   return { ok: true };
+}
+
+// -------------------------------------------------------------------------
+// 3C. COMPROBANTES ORDENADOS: Comprobantes/AAAA/MM - Mes/AAAA-MM-DD OBLIGACION $MONTO (Quién).ext
+// -------------------------------------------------------------------------
+
+var MESES_ = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+
+function carpetaComprobantesMes_(props, mes) {
+  var raizId = props.getProperty('COMPROB_FOLDER_ID');
+  var raiz;
+  try { raiz = DriveApp.getFolderById(raizId); } catch (err) { raiz = null; }
+  if (!raiz || raiz.isTrashed()) {
+    raiz = obtenerOCrearCarpeta_(props, 'COMPROB_FOLDER_ID', FAMI.NOMBRE_COMPROBANTES, DriveApp.getFolderById(props.getProperty('FOLDER_ID')));
+  }
+  var partes = String(mes).split('-');
+  var anio = subcarpeta_(raiz, partes[0]);
+  var m = Number(partes[1]) || 1;
+  return subcarpeta_(anio, ('0' + m).slice(-2) + ' - ' + MESES_[m - 1]);
+}
+
+function nombreComprobante_(d) {
+  var fecha = /^\d{4}-\d{2}-\d{2}$/.test(String(d.date || '')) ? d.date : (d.month ? d.month + '-00' : Utilities.formatDate(new Date(), FAMI.ZONA, 'yyyy-MM-dd'));
+  var ext = extension_(d.originalName, d.type);
+  var partes = [fecha, limpiarNombre_(texto_(d.obligation, 60) || 'Pago')];
+  if (num_(d.amount) > 0) partes.push(moneda_(d.amount).replace('$ ', '$'));
+  var nombre = partes.join(' ');
+  var quien = String(d.paidBy || '').replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+  if (quien) nombre += ' (' + limpiarNombre_(texto_(quien, 30)) + ')';
+  return nombre + ext;
+}
+
+function extension_(nombre, tipo) {
+  var m = String(nombre || '').match(/\.([A-Za-z0-9]{2,5})$/);
+  if (m) return '.' + m[1].toLowerCase();
+  var mapa = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/heic': '.heic', 'application/pdf': '.pdf' };
+  return mapa[String(tipo || '').toLowerCase()] || '';
+}
+
+/** Evita nombres repetidos dentro de la carpeta: agrega (2), (3)... */
+function nombreUnico_(carpeta, nombre, excluirId) {
+  var punto = nombre.lastIndexOf('.');
+  var base = punto > 0 ? nombre.slice(0, punto) : nombre;
+  var ext = punto > 0 ? nombre.slice(punto) : '';
+  var candidato = nombre;
+  for (var i = 2; i < 50; i++) {
+    var it = carpeta.getFilesByName(candidato);
+    var ocupado = false;
+    while (it.hasNext()) { var f = it.next(); if (!f.isTrashed() && f.getId() !== excluirId) { ocupado = true; break; } }
+    if (!ocupado) return candidato;
+    candidato = base + ' (' + i + ')' + ext;
+  }
+  return base + ' ' + Utilities.getUuid().slice(0, 6) + ext;
+}
+
+/**
+ * Reordena TODOS los comprobantes referenciados por los pagos: los mueve a Comprobantes/AAAA/MM - Mes/
+ * y les pone el nombre "AAAA-MM-DD OBLIGACION $MONTO (Quién)". No borra ni duplica archivos:
+ * el identificador del archivo no cambia, así que la app y la hoja siguen funcionando.
+ * Se puede ejecutar cuantas veces se quiera (por ejemplo, después de corregir montos o fechas).
+ */
+function ordenarComprobantes() {
+  var props = PropertiesService.getScriptProperties();
+  configurarCarpetaComprobantes_(props);
+  var st = leerEstado_(props);
+  if (!st) { Logger.log('No hay datos guardados todavía.'); return; }
+  var personas = {};
+  (st.people || []).forEach(function (p) { personas[p.id] = p.name; });
+  var obligaciones = {};
+  (st.obligations || []).forEach(function (o) { obligaciones[o.id] = o.name; });
+  var movidos = 0, iguales = 0, errores = 0;
+  Object.keys(st.payments || {}).sort().forEach(function (mes) {
+    (st.payments[mes] || []).forEach(function (p) {
+      var a = p.attachment;
+      if (!a || !a.driveId) return;
+      try {
+        var archivo = DriveApp.getFileById(a.driveId);
+        var carpeta = carpetaComprobantesMes_(props, mes);
+        var nombre = nombreUnico_(carpeta, nombreComprobante_({
+          date: p.date, obligation: obligaciones[p.obligationId] || '', amount: p.amount,
+          paidBy: personas[p.paidBy] || '', originalName: a.name, type: a.type, month: mes
+        }), archivo.getId());
+        var yaEsta = false;
+        var padres = archivo.getParents();
+        while (padres.hasNext()) { if (padres.next().getId() === carpeta.getId()) yaEsta = true; }
+        if (yaEsta && archivo.getName() === nombre) { iguales++; return; }
+        if (!yaEsta) archivo.moveTo(carpeta);
+        archivo.setName(nombre);
+        archivo.setDescription('FAMIFINANZAS | ' + (obligaciones[p.obligationId] || '') + ' | mes ' + mes + ' | archivo original: ' + (a.name || ''));
+        movidos++;
+      } catch (err) {
+        errores++;
+        Logger.log('No se pudo ordenar el comprobante de ' + (obligaciones[p.obligationId] || p.id) + ' (' + mes + '): ' + err.message);
+      }
+    });
+  });
+  Logger.log('Comprobantes ordenados: ' + movidos + ' | ya estaban en orden: ' + iguales + ' | con error: ' + errores);
+  return { movidos: movidos, iguales: iguales, errores: errores };
+}
+
+/** Tras cada guardado, renombra/mueve solo los comprobantes cuyo pago cambió (fecha, monto, quién o mes). */
+function ordenarComprobantesCambiados_(props, antes, despues) {
+  var previo = {};
+  Object.keys((antes && antes.payments) || {}).forEach(function (mes) {
+    (antes.payments[mes] || []).forEach(function (p) {
+      if (p.attachment && p.attachment.driveId) previo[p.attachment.driveId] = mes + '|' + p.date + '|' + p.amount + '|' + p.paidBy + '|' + p.obligationId;
+    });
+  });
+  var personas = {};
+  (despues.people || []).forEach(function (p) { personas[p.id] = p.name; });
+  var obligaciones = {};
+  (despues.obligations || []).forEach(function (o) { obligaciones[o.id] = o.name; });
+  var hechos = 0;
+  Object.keys(despues.payments || {}).forEach(function (mes) {
+    (despues.payments[mes] || []).forEach(function (p) {
+      var a = p.attachment;
+      if (!a || !a.driveId || hechos >= 20) return;
+      var firma = mes + '|' + p.date + '|' + p.amount + '|' + p.paidBy + '|' + p.obligationId;
+      if (previo[a.driveId] === firma) return;
+      var archivo = DriveApp.getFileById(a.driveId);
+      var carpeta = carpetaComprobantesMes_(props, mes);
+      var nombre = nombreUnico_(carpeta, nombreComprobante_({
+        date: p.date, obligation: obligaciones[p.obligationId] || '', amount: p.amount,
+        paidBy: personas[p.paidBy] || '', originalName: a.name, type: a.type, month: mes
+      }), archivo.getId());
+      var yaEsta = false;
+      var padres = archivo.getParents();
+      while (padres.hasNext()) { if (padres.next().getId() === carpeta.getId()) yaEsta = true; }
+      if (!yaEsta) archivo.moveTo(carpeta);
+      if (archivo.getName() !== nombre) archivo.setName(nombre);
+      hechos++;
+    });
+  });
+}
+
+function configurarCarpetaComprobantes_(props) {
+  obtenerOCrearCarpeta_(props, 'COMPROB_FOLDER_ID', FAMI.NOMBRE_COMPROBANTES, DriveApp.getFolderById(props.getProperty('FOLDER_ID')));
 }
 
 // -------------------------------------------------------------------------

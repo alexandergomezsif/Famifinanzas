@@ -8,7 +8,7 @@ Tiempo estimado: 10 minutos. Se hace **una sola vez**, con la cuenta de Google d
 |---|---|
 | Carpeta `FAMIFINANZAS/` | Todo lo de la aplicación |
 | `famifinanzas_estado.json` | Estado completo y vigente (fuente de verdad), con número de versión |
-| `Adjuntos/AAAA-MM/` | Un archivo por comprobante (foto o PDF), nombrado con fecha, obligación y nombre original |
+| `Comprobantes/AAAA/MM - Mes/` | Un archivo por comprobante (foto o PDF), nombrado `AAAA-MM-DD OBLIGACIÓN $MONTO (Quién pagó)`. Si se corrige la fecha, el monto o quién pagó, el archivo se renombra solo. Para reordenar todo, ejecute `ordenarComprobantes` |
 | `Historial/` | Copia del estado en cada guardado (se conservan las últimas 60) para recuperar versiones |
 | Hoja `FAMIFINANZAS_DB` | Pestañas de consulta: `Control`, `Integrantes`, `Obligaciones`, `Pagos` (con enlace al comprobante), `Ahorro` y `Bitacora` (quién creó, modificó o eliminó qué y cuándo) |
 
@@ -82,7 +82,7 @@ La app ya trae integrada la dirección del servicio de la familia. Para entrar:
 | Clave en los dispositivos | Se guarda en el navegador de cada dispositivo conectado. Quien use ese navegador puede ver los datos. |
 | Tamaño de comprobantes | Máximo 8 MB por archivo (mismo límite que ya tenía la app). |
 | Cuotas de Google | Apps Script tiene cuotas diarias de ejecución para cuentas gratuitas; para un hogar con pocos dispositivos el consumo esperado es bajo, pero los valores exactos deben verificarse en <https://developers.google.com/apps-script/guides/services/quotas>. |
-| Comprobantes reemplazados | Si cambia el adjunto de un pago, el archivo anterior permanece en `Adjuntos/` (no se borra automáticamente). |
+| Comprobantes reemplazados | Si cambia el adjunto de un pago, el archivo anterior permanece en Drive (no se borra automáticamente). |
 
 ## Recuperar una versión anterior
 

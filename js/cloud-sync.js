@@ -427,15 +427,21 @@
     /** Guardado inmediato (botón Guardar). Devuelve {ok, version, message, offline}. */
     async saveNow() {
       clearTimeout(this.timer);
-      if (this.busy) {
-        await new Promise(resolve => {
-          const check = () => (this.busy ? setTimeout(check, 200) : resolve());
-          check();
-        });
+      const idle = () => new Promise(resolve => {
+        const check = () => (this.busy ? setTimeout(check, 200) : resolve());
+        check();
+      });
+      // Si otro dispositivo guardó al mismo tiempo, la fusión puede requerir una segunda pasada:
+      // se repite hasta que no queden cambios pendientes (máximo 4 vueltas).
+      for (let i = 0; i < 4; i++) {
+        await idle();
+        await this.sync();
+        await new Promise(r => setTimeout(r, 350));
+        await idle();
+        if (this.status !== 'pending' || !this.hasPendingChanges()) break;
       }
-      await this.sync();
       const base = this.getBase();
-      if (this.status === 'ok') return { ok: true, version: base ? base.version : 0 };
+      if (this.status === 'ok' || (this.status === 'pending' && !this.hasPendingChanges())) return { ok: true, version: base ? base.version : 0 };
       if (this.status === 'offline') return { ok: false, offline: true, message: 'Sin conexión: quedó guardado en este dispositivo y se subirá al volver internet.' };
       return { ok: false, message: 'No se pudo guardar en la nube: ' + (this.lastError || this.message || 'error desconocido') };
     }
@@ -749,7 +755,7 @@
       const payments = this.app.state.payments || {};
       Object.keys(payments).forEach(m => (payments[m] || []).forEach(p => {
         const a = p && p.attachment;
-        if (a && a.data && !a.driveId) pending.push({ month: m, id: p.id, obligationId: p.obligationId, att: a });
+        if (a && a.data && !a.driveId) pending.push({ month: m, id: p.id, obligationId: p.obligationId, att: a, date: p.date, amount: p.amount, paidBy: p.paidBy });
       }));
       if (!pending.length) return;
 
@@ -766,6 +772,9 @@
           month: item.month,
           paymentId: item.id,
           obligationName: ob ? ob.name : '',
+          payDate: item.date || '',
+          amount: item.amount || 0,
+          paidByName: ((this.app.state.people || []).find(x => x.id === item.paidBy) || {}).name || '',
           author: this.cfg.author || '',
           device: this.deviceLabel()
         }, 180000);

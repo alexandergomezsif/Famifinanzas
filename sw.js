@@ -1,7 +1,7 @@
 // =============================================
 // FAMIFINANZAS - SERVICE WORKER (PWA)
 // =============================================
-const CACHE_NAME = 'famifinanzas-v3.9.1';
+const CACHE_NAME = 'famifinanzas-v3.9.2';
 const ASSETS = [
   './',
   './index.html',
