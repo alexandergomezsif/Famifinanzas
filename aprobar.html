@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>FAMIFINANZAS - Aprobar acceso</title>
+  <link rel="icon" href="logofamiliaicono.png">
+  <style>
+    :root { --primary: #4f46e5; --ok: #059669; --no: #dc2626; --muted: #64748b; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 1rem;
+      font-family: 'Plus Jakarta Sans', Arial, sans-serif; color: #0f172a;
+      background: linear-gradient(160deg, #eef2ff 0%, #f8fafc 60%);
+    }
+    .card {
+      width: 100%; max-width: 420px; background: #fff; border: 1px solid #e2e8f0; border-radius: 16px;
+      box-shadow: 0 20px 45px rgba(15, 23, 42, 0.12); padding: 2rem 1.75rem; text-align: center;
+    }
+    img { width: 60px; height: 60px; object-fit: contain; }
+    h1 { font-size: 1.2rem; color: var(--primary); letter-spacing: 0.04em; margin: 0.5rem 0 1rem; }
+    h2 { font-size: 1.15rem; margin: 0 0 0.75rem; }
+    .who { background: #f1f5f9; border-radius: 10px; padding: 0.9rem; margin: 0.75rem 0 1.25rem; line-height: 1.5; }
+    .who small { color: var(--muted); }
+    button {
+      font: inherit; font-size: 1rem; font-weight: 700; border: 0; border-radius: 10px; padding: 0.85rem 1rem;
+      cursor: pointer; color: #fff; width: 100%; margin-top: 0.6rem;
+    }
+    .ok { background: var(--ok); }
+    .no { background: #fff; color: var(--no); border: 1px solid #fecaca; }
+    button:disabled { opacity: 0.6; cursor: default; }
+    .msg { margin-top: 1rem; line-height: 1.5; }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <img src="logofamiliaicono.png" alt="">
+    <h1>FAMIFINANZAS</h1>
+    <div id="content"><p class="muted">Cargando solicitud...</p></div>
+  </main>
+
+  <script>
+    // Misma dirección del servicio que usa la app (js/cloud-sync.js)
+    const SERVICE_URL = 'https://script.google.com/macros/s/AKfycbznX3gSg8c96KfhXjrLzoEeQbKORYw5G4QflXvWZzlRrQCHKocwwUWYflc5Jaworxoc/exec';
+    const params = new URLSearchParams(location.search);
+    const id = params.get('id') || '';
+    const k = params.get('k') || '';
+    const box = document.getElementById('content');
+
+    function el(tag, attrs, text) {
+      const e = document.createElement(tag);
+      Object.entries(attrs || {}).forEach(([a, v]) => e.setAttribute(a, v));
+      if (text !== undefined) e.textContent = text;
+      return e;
+    }
+
+    async function api(action, payload) {
+      // Sin cookies: funciona aunque el navegador tenga varias cuentas de Google abiertas
+      const res = await fetch(SERVICE_URL, {
+        method: 'POST',
+        redirect: 'follow',
+        credentials: 'omit',
+        body: JSON.stringify(Object.assign({ action }, payload))
+      });
+      return res.json();
+    }
+
+    function show(title, message) {
+      box.innerHTML = '';
+      box.appendChild(el('h2', {}, title));
+      box.appendChild(el('p', { class: 'msg' }, message));
+    }
+
+    async function load() {
+      if (!id || !k) return show('Enlace incompleto', 'Abra el enlace directamente desde el correo de FAMIFINANZAS.');
+      let r;
+      try {
+        r = await api('reviewRequest', { id, k });
+      } catch (e) {
+        return show('Sin conexión', 'No se pudo contactar el servicio. Revise internet y vuelva a abrir el enlace.');
+      }
+      if (!r.ok) return show('Enlace no válido', r.error || 'La solicitud no existe.');
+      if (r.status !== 'pendiente') return show('Solicitud ya resuelta', 'Estado actual: ' + r.status + '.');
+
+      const propio = r.kind === 'propio';
+      box.innerHTML = '';
+      box.appendChild(el('h2', {}, propio ? 'Confirmar ingreso' : 'Solicitud de acceso'));
+      const who = el('div', { class: 'who' });
+      who.appendChild(el('strong', {}, r.name));
+      who.appendChild(el('br'));
+      who.appendChild(document.createTextNode(r.email));
+      who.appendChild(el('br'));
+      who.appendChild(el('small', {}, r.device || 'Dispositivo sin nombre'));
+      box.appendChild(who);
+      box.appendChild(el('p', { class: 'muted' }, propio
+        ? 'Si usted pidió entrar desde ese dispositivo, confírmelo.'
+        : 'Al aprobar, esta persona podrá ver y registrar las finanzas de la familia.'));
+      const ok = el('button', { class: 'ok', type: 'button' }, propio ? 'Sí, soy yo' : 'Aprobar acceso');
+      const no = el('button', { class: 'no', type: 'button' }, propio ? 'No fui yo' : 'Rechazar');
+      ok.onclick = () => resolve('aprobado', ok, no);
+      no.onclick = () => resolve('rechazado', ok, no);
+      box.appendChild(ok);
+      box.appendChild(no);
+    }
+
+    async function resolve(decision, ok, no) {
+      ok.disabled = true;
+      no.disabled = true;
+      const wait = el('p', { class: 'msg muted' }, 'Procesando...');
+      box.appendChild(wait);
+      try {
+        const r = await api('resolveRequest', { id, k, decision });
+        show(r.ok ? (decision === 'aprobado' ? 'Listo' : 'Solicitud rechazada') : 'No se pudo completar', r.ok ? r.message : r.error);
+      } catch (e) {
+        wait.textContent = 'Sin conexión. Intente de nuevo.';
+        ok.disabled = false;
+        no.disabled = false;
+      }
+    }
+
+    load();
+  </script>
+</body>
+</html>

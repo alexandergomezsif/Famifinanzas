@@ -19,6 +19,8 @@ var FAMI = {
   MAX_HISTORIAL: 60,
   MAX_ADJUNTO_BYTES: 8 * 1024 * 1024,
   ZONA: 'America/Bogota',
+  // Página de aprobación publicada junto a la app (evita el error de Google con varias cuentas abiertas)
+  URL_APROBAR: 'https://alexandergomezsif.github.io/Famifinanzas/aprobar.html',
   MAX_SOLICITUDES_CORREO_10MIN: 3,
   MAX_SOLICITUDES_HORA: 20,
   CACHE_AUTH_SEG: 300
@@ -118,6 +120,14 @@ function doPost(e) {
     // Acciones que no requieren sesión: pedir acceso y consultar el estado de la solicitud
     if (req.action === 'requestAccess') return responder_(accionSolicitarAcceso_(props, req));
     if (req.action === 'checkAccess') return responder_(accionEstadoSolicitud_(props, req));
+    if (req.action === 'reviewRequest') return responder_(accionVerSolicitud_(req));
+    if (req.action === 'resolveRequest') {
+      try {
+        return responder_({ ok: true, message: resolverSolicitud(String(req.id || ''), String(req.k || ''), String(req.decision || '')) });
+      } catch (err) {
+        return responder_({ ok: false, error: err.message });
+      }
+    }
 
     var sesion = autenticar_(props, String(req.token || ''), clave);
     if (!sesion) {
@@ -298,7 +308,8 @@ function accionSolicitarAcceso_(props, req) {
   var hoja = ss.getSheetByName('Accesos');
   hoja.appendRow([id, correo, nombre, dispositivo, 'pendiente', tipo, hash_(deviceToken), hash_(claveAprob), ahora_(), '', '']);
 
-  var enlace = urlServicio_() + '?a=revisar&id=' + encodeURIComponent(id) + '&k=' + encodeURIComponent(claveAprob);
+  var enlace = (FAMI.URL_APROBAR || (urlServicio_() + '?a=revisar')) + (FAMI.URL_APROBAR ? '?' : '&') +
+    'id=' + encodeURIComponent(id) + '&k=' + encodeURIComponent(claveAprob);
   if (tipo === 'propio') {
     enviarCorreo_(correo, 'Confirme el ingreso a FAMIFINANZAS',
       '<p>Hola ' + escHtml_(nombre) + ',</p><p>Se pidió entrar a FAMIFINANZAS con su correo desde: <strong>' + escHtml_(dispositivo || 'un dispositivo') + '</strong>.</p>' +
@@ -317,6 +328,14 @@ function accionEstadoSolicitud_(props, req) {
   var fila = buscarSolicitud_(ss, String(req.requestId || ''));
   if (!fila || fila.hashToken !== hash_(String(req.deviceToken || ''))) return { ok: false, error: 'Solicitud no encontrada. Vuelva a pedir acceso.' };
   return { ok: true, status: fila.estado, name: fila.nombre, email: fila.correo };
+}
+
+/** Datos de una solicitud para la página de aprobación (exige la clave del enlace). */
+function accionVerSolicitud_(req) {
+  var ss = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHEET_ID'));
+  var fila = buscarSolicitud_(ss, String(req.id || ''));
+  if (!fila || fila.hashClave !== hash_(String(req.k || ''))) return { ok: false, error: 'Enlace no válido: la solicitud no existe o el enlace está incompleto.' };
+  return { ok: true, name: fila.nombre, email: fila.correo, device: fila.dispositivo, status: fila.estado, kind: fila.tipo };
 }
 
 /** Página que abre el botón del correo: muestra la solicitud y pide pulsar Aprobar / Rechazar / Confirmar. */
