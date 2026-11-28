@@ -903,6 +903,11 @@ class FinanceApp {
     } catch (e) { /* sin conexión: se revisa en la próxima apertura */ }
   }
 
+  /** Nombre sin el parentesco entre paréntesis: "Alex (Esposo)" → "Alex" */
+  shortName(name) {
+    return String(name || '').replace(/\s*\([^)]*\)\s*/g, ' ').trim() || String(name || '');
+  }
+
   /** Mes actual en formato AAAA-MM según la fecha local del dispositivo */
   getTodayMonth() {
     const t = new Date();
@@ -1345,18 +1350,17 @@ class FinanceApp {
           const ob = this.state.obligations.find(o => o.id === pay.obligationId);
           if (!ob) return '';
           return `
-            <div class="item-card ${overdue ? 'item-overdue' : ''}">
-              <div class="item-card-header">
-                <div>
-                  <span class="item-badge ${overdue ? 'badge-overdue' : 'badge-pending'}">${overdue ? 'Vencido' : 'Pendiente'}</span>
-                  <div class="item-title">${esc(ob.name)}</div>
-                  <div class="item-cat">${esc(ob.category)}</div>
+            <div class="item-card item-row ${overdue ? 'item-overdue' : ''}">
+              <div class="row-main">
+                <div class="row-text">
+                  <div class="row-title"><span class="item-title">${esc(ob.name)}</span><span class="item-badge ${overdue ? 'badge-overdue' : 'badge-pending'}">${overdue ? 'Vencido' : 'Pendiente'}</span></div>
+                  <div class="row-sub">${esc(ob.category)}</div>
                 </div>
                 <div class="item-amount">${this.formatMoney(pay.amount)}</div>
               </div>
-              <div class="item-footer-actions">
-                <button class="btn btn-secondary btn-sm" onclick="app.openPaymentModal('${pay.id}')">Detalles</button>
-                <button class="btn btn-success btn-sm" onclick="app.quickPay('${pay.id}')">Marcar pagado</button>
+              <div class="row-actions">
+                <button class="btn btn-ghost btn-xs" onclick="app.openPaymentModal('${pay.id}')">Detalles</button>
+                <button class="btn btn-success btn-xs" onclick="app.quickPay('${pay.id}')">Marcar pagado</button>
               </div>
             </div>
           `;
@@ -1512,7 +1516,7 @@ class FinanceApp {
       let html = '';
 
       if (isFilter) {
-        html += '<option value="all">Todos</option><option value="shared">Compartido (Proporcional)</option>';
+        html += '<option value="all">Todos los responsables</option><option value="shared">Compartido (Proporcional)</option>';
       } else if (isObligation) {
         html += '<option value="shared">Compartido (Dividido por % de ingresos)</option>';
       } else if (isPayment) {
@@ -1560,74 +1564,52 @@ class FinanceApp {
     }
 
     grid.innerHTML = filtered.map(ob => {
-      let respName = 'Compartido (% proporcional)';
+      let respName = 'Compartido';
       let respBreakdown = '';
       if (ob.responsible !== 'shared') {
         const p = this.state.people.find(x => x.id === ob.responsible);
-        respName = p ? p.name : 'No Asignado';
+        respName = p ? p.name : 'No asignado';
       } else {
         const total = this.getTotalIncome();
         if (total > 0) {
           respBreakdown = this.state.people.map(p => {
             const part = (p.income / total) * ob.amount;
-            return `<div>• ${esc(p.name)}: ${curr}${part.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</div>`;
-          }).join('');
+            return `${esc(this.shortName(p.name))} ${this.formatMoney(part)}`;
+          }).join(' · ');
         }
       }
 
       const isFinished = ob.status === 'finished';
       const typeBadge = isFinished ? 'badge-paid' : (ob.type === 'savings' ? 'badge-savings' : (ob.type === 'debt' ? 'badge-debt' : 'badge-expense'));
-      const typeLabel = isFinished ? '✓ Finalizada' : (ob.type === 'savings' ? 'Ahorro' : (ob.type === 'debt' ? 'Deuda' : 'Gasto'));
+      const typeLabel = isFinished ? 'Finalizada' : (ob.type === 'savings' ? 'Ahorro' : (ob.type === 'debt' ? 'Deuda' : 'Gasto'));
 
-      let debtInfoBadge = '';
+      let debtLine = '';
       let debtActionBtn = '';
-
       if (ob.type === 'debt') {
         const dt = ob.debtDetails || {};
-        const rateDisplay = dt.rate ? `${dt.rate}% ${dt.rateType || 'E.A.'}` : 'Tasa sin registrar';
-        const termDisplay = dt.term ? `${dt.term} cuotas` : '';
-        const purposeDisplay = dt.purpose || 'Crédito';
-
-        debtInfoBadge = `
-          <div class="debt-extra-badge-info">
-            <span>🏷️ ${purposeDisplay} &bull; Tasa: ${rateDisplay} &bull; Plazo: ${termDisplay}</span>
-          </div>
-        `;
-
-        debtActionBtn = `
-          <button class="btn btn-warning btn-sm" onclick="app.openDebtAnalysisModal('${ob.id}')" title="Ver tabla de amortización y simulador de ahorro">
-            📊 Amortización & Simulador
-          </button>
-        `;
+        const parts = [dt.purpose || 'Crédito', dt.rate ? `${dt.rate}% ${dt.rateType || 'E.A.'}` : 'tasa sin registrar'];
+        if (dt.term) parts.push(`${dt.term} cuotas`);
+        debtLine = `<div class="row-sub row-debt">${esc(parts.join(' · '))}</div>`;
+        debtActionBtn = `<button class="btn btn-ghost btn-xs" onclick="app.openDebtAnalysisModal('${ob.id}')" title="Tabla de amortización y simulador">Amortización</button>`;
       }
 
-      let extraFinishedInfo = '';
-      if (isFinished && ob.finishedDate) {
-        extraFinishedInfo = `<div class="muted-text" style="font-size: 0.8rem; margin-top: 0.25rem;">Finalizada el: ${ob.finishedDate}</div>`;
-      }
+      const finishedLine = isFinished && ob.finishedDate ? `<div class="row-sub">Finalizada el ${esc(ob.finishedDate)}</div>` : '';
 
       return `
-        <div class="item-card ${isFinished ? 'item-card-finished' : ''}">
-          <div>
-            <div class="item-card-header">
-              <div>
-                <span class="item-badge ${typeBadge}">${typeLabel}</span>
-                <div class="item-title">${esc(ob.name)}</div>
-                <div class="item-cat">${esc(ob.category)}</div>
-              </div>
-              <div class="item-amount" style="${isFinished ? 'text-decoration: line-through; opacity: 0.6;' : ''}">${curr}${parseFloat(ob.amount).toLocaleString('es-CO', { maximumFractionDigits: 0 })}</div>
+        <div class="item-card item-row ${isFinished ? 'item-card-finished' : ''}">
+          <div class="row-main">
+            <div class="row-text">
+              <div class="row-title"><span class="item-title">${esc(ob.name)}</span><span class="item-badge ${typeBadge}">${typeLabel}</span></div>
+              <div class="row-sub">${esc(ob.category)} · ${esc(respName)}</div>
+              ${respBreakdown ? `<div class="row-sub row-split">${respBreakdown}</div>` : ''}
+              ${debtLine}${finishedLine}
             </div>
-            ${debtInfoBadge}
-            <div class="item-details-row" style="margin-top: 0.75rem;">
-              <div><strong>Responsable:</strong> ${respName}</div>
-              ${respBreakdown ? `<div class="muted-text" style="font-size: 0.8rem; margin-top: 0.25rem;">${respBreakdown}</div>` : ''}
-              ${extraFinishedInfo}
-            </div>
+            <div class="item-amount ${isFinished ? 'amount-finished' : ''}">${this.formatMoney(ob.amount)}</div>
           </div>
-          <div class="item-footer-actions" style="margin-top: 0.75rem; display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end;">
+          <div class="row-actions">
             ${debtActionBtn}
-            <button class="btn btn-secondary btn-sm" onclick="app.openObligationModal('${ob.id}')">Editar</button>
-            <button class="btn btn-danger btn-sm" onclick="app.deleteObligation('${ob.id}')">Eliminar</button>
+            <button class="btn btn-ghost btn-xs" onclick="app.openObligationModal('${ob.id}')">Editar</button>
+            <button class="btn btn-ghost btn-xs btn-ghost-danger" onclick="app.deleteObligation('${ob.id}')" aria-label="Eliminar ${esc(ob.name)}">Eliminar</button>
           </div>
         </div>
       `;
@@ -1662,42 +1644,31 @@ class FinanceApp {
       const statusBadge = isPaid ? 'badge-paid' : (isOverdue ? 'badge-overdue' : 'badge-pending');
       const statusLabel = isPaid ? 'Pagado' : (isOverdue ? 'Vencido' : 'Pendiente');
 
-      let paidByName = 'No especificado';
+      let paidByName = '';
       if (pay.paidBy) {
         const p = this.state.people.find(x => x.id === pay.paidBy);
-        paidByName = p ? p.name : pay.paidBy;
+        paidByName = p ? this.shortName(p.name) : pay.paidBy;
       }
+      const subParts = [esc(ob.category)];
+      if (isPaid && pay.date) subParts.push(this.formatDateTime(pay.date, pay.time));
+      if (isPaid && paidByName) subParts.push(esc(paidByName));
 
       return `
-        <div class="item-card ${isOverdue ? 'item-overdue' : ''}">
-          <div>
-            <div class="item-card-header">
-              <div>
-                <span class="item-badge ${statusBadge}">${statusLabel}</span>
-                <div class="item-title">${esc(ob.name)}</div>
-                <div class="item-cat">${esc(ob.category)}</div>
-              </div>
-              <div class="item-amount">${curr}${parseFloat(pay.amount).toLocaleString('es-CO', { maximumFractionDigits: 0 })}</div>
+        <div class="item-card item-row ${isOverdue ? 'item-overdue' : ''}">
+          <div class="row-main">
+            <div class="row-text">
+              <div class="row-title"><span class="item-title">${esc(ob.name)}</span><span class="item-badge ${statusBadge}">${statusLabel}</span></div>
+              <div class="row-sub">${subParts.join(' · ')}</div>
+              ${pay.notes ? `<div class="row-sub row-note">${esc(pay.notes)}</div>` : ''}
             </div>
-
-            <div class="item-details-row" style="margin-top: 0.75rem;">
-              ${isPaid && pay.date ? `<div><strong>Pagado el:</strong> ${this.formatDateTime(pay.date, pay.time)}</div>` : ''}
-              ${isPaid && pay.paidBy ? `<div><strong>Pagado por:</strong> ${esc(paidByName)}</div>` : ''}
-              ${pay.notes ? `<div><strong>Notas:</strong> ${esc(pay.notes)}</div>` : ''}
-              ${pay.attachment ? `
-                <div style="margin-top: 0.5rem;">
-                  <button class="btn btn-secondary btn-sm" onclick="app.viewReceipt('${pay.id}')">
-                    Ver comprobante (${esc(pay.attachment.name || 'Archivo')})
-                  </button>
-                </div>
-              ` : ''}
-            </div>
+            <div class="item-amount">${this.formatMoney(pay.amount)}</div>
           </div>
-          <div class="item-footer-actions">
+          <div class="row-actions">
+            ${pay.attachment ? `<button class="btn btn-ghost btn-xs" onclick="app.viewReceipt('${pay.id}')" title="${esc(pay.attachment.name || 'Comprobante')}">Comprobante</button>` : ''}
             ${isPaid
-              ? `<button class="btn btn-secondary btn-sm" onclick="app.openPaymentModal('${pay.id}')">Modificar pago</button>`
-              : `<button class="btn btn-secondary btn-sm" onclick="app.openPaymentModal('${pay.id}')">Detalles</button>
-                 <button class="btn btn-success btn-sm" onclick="app.quickPay('${pay.id}')">Marcar pagado</button>`}
+              ? `<button class="btn btn-ghost btn-xs" onclick="app.openPaymentModal('${pay.id}')">Modificar</button>`
+              : `<button class="btn btn-ghost btn-xs" onclick="app.openPaymentModal('${pay.id}')">Detalles</button>
+                 <button class="btn btn-success btn-xs" onclick="app.quickPay('${pay.id}')">Marcar pagado</button>`}
           </div>
         </div>
       `;
@@ -3574,7 +3545,7 @@ class FinanceApp {
       tableHeaders = `
         <th style="padding:0.5rem 0.75rem;text-align:left;">Mes</th>
         <th style="padding:0.5rem 0.75rem;text-align:right;">Cuota Total</th>
-        ${this.state.people.map(p => `<th style="padding:0.5rem 0.75rem; text-align:right; color:${p.color};">${esc(p.name)}</th>`).join('')}
+        ${this.state.people.map(p => `<th style="padding:0.5rem 0.75rem; text-align:right; color:${p.color};">${esc(this.shortName(p.name))}</th>`).join('')}
         <th style="padding:0.5rem 0.75rem;text-align:right;">Acumulado Plan</th>
         <th style="padding:0.5rem 0.75rem;text-align:right;">Real</th>
         <th style="padding:0.5rem 0.75rem;text-align:right;">Diferencia</th>
@@ -3586,7 +3557,7 @@ class FinanceApp {
       tableHeaders = `
         <th style="padding:0.5rem 0.75rem;text-align:left;">Mes</th>
         <th style="padding:0.5rem 0.75rem;text-align:right;">Cuota Meta</th>
-        <th style="padding:0.5rem 0.75rem;text-align:right; color:${pColor};">Aporte ${pName}</th>
+        <th style="padding:0.5rem 0.75rem;text-align:right; color:${pColor};">Aporte ${esc(this.shortName(pName))}</th>
         <th style="padding:0.5rem 0.75rem;text-align:right;">Acumulado Plan</th>
         <th style="padding:0.5rem 0.75rem;text-align:right;">Real</th>
         <th style="padding:0.5rem 0.75rem;text-align:right;">Diferencia</th>
@@ -3627,8 +3598,8 @@ class FinanceApp {
         <ul style="margin:0.4rem 0 0 1rem;">${recs.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
       </div>` : ''}
 
-      <div style="overflow-x:auto;">
-        <table style="width:100%;border-collapse:collapse;font-size:0.85rem;">
+      <div class="savings-table-wrap">
+        <table class="savings-table">
           <thead>
             <tr style="background:var(--bg-hover);color:var(--text-secondary);">
               ${tableHeaders}
@@ -3640,7 +3611,7 @@ class FinanceApp {
 
       <div style="margin-top:1.5rem;">
         <h4 style="margin-bottom:1rem;">📊 Visualización de la Meta</h4>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+        <div class="savings-charts-grid">
           <div style="background:var(--bg-surface);border-radius:var(--radius-md);padding:1rem;border:1px solid var(--border-color);">
             <h5 style="font-size:0.8rem;color:var(--text-muted);margin-bottom:0.5rem;">Ahorro Mensual (Planificado vs Real)</h5>
             <div style="height:160px;"><canvas id="savings-chart-monthly"></canvas></div>

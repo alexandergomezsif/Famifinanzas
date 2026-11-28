@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
@@ -16,8 +16,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Famifinanzas">
-  <meta name="theme-color" content="#4f46e5">
-  <link rel="stylesheet" href="css/style.css?v=3.10.0">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <link rel="stylesheet" href="css/style.css?v=3.11.0">
   <!-- Chart.js para visualizaciones gráficas interactivas -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
@@ -276,7 +277,7 @@
         <div class="filter-bar">
           <div class="filter-group">
             <label for="ob-filter-category">Categoría:</label>
-            <select id="ob-filter-category" class="form-input" onchange="app.render()">
+            <select id="ob-filter-category" class="form-input" aria-label="Filtrar por categoría" onchange="app.render()">
               <option value="all">Todas las Categorías</option>
               <option value="Vivienda">Vivienda</option>
               <option value="Servicios Públicos">Servicios Públicos</option>
@@ -294,15 +295,15 @@
 
           <div class="filter-group">
             <label for="ob-filter-responsible">Responsable:</label>
-            <select id="ob-filter-responsible" class="form-input" onchange="app.render()">
-              <option value="all">Todos</option>
+            <select id="ob-filter-responsible" class="form-input" aria-label="Filtrar por responsable" onchange="app.render()">
+              <option value="all">Todos los responsables</option>
               <option value="shared">Compartido (Proporcional)</option>
             </select>
           </div>
 
           <div class="filter-group">
             <label for="ob-filter-status">Estado:</label>
-            <select id="ob-filter-status" class="form-input" onchange="app.render()">
+            <select id="ob-filter-status" class="form-input" aria-label="Filtrar por estado" onchange="app.render()">
               <option value="all">Todas (Activas e Históricas)</option>
               <option value="active" selected>Solo Activas / Vigentes</option>
               <option value="finished">Solo Finalizadas / Pagadas</option>
@@ -335,8 +336,8 @@
         <div class="filter-bar">
           <div class="filter-group">
             <label for="pay-filter-status">Estado del Pago:</label>
-            <select id="pay-filter-status" class="form-input">
-              <option value="all">Todos</option>
+            <select id="pay-filter-status" class="form-input" aria-label="Filtrar pagos por estado">
+              <option value="all">Todos los pagos</option>
               <option value="pending">Pendientes</option>
               <option value="paid">Pagados</option>
             </select>
@@ -504,7 +505,7 @@
               <h3>Versión de la Aplicación</h3>
               <button type="button" id="app-update-btn" class="btn btn-primary btn-sm" onclick="app.forceUpdate()">Actualizar a la última versión</button>
             </div>
-            <p class="card-text" id="app-version-text">Versión instalada: 3.10.0</p>
+            <p class="card-text" id="app-version-text">Versión instalada: 3.11.0</p>
             <p class="card-text muted-text">Si alguien ve la aplicación desactualizada (por ejemplo, instalada en el celular), este botón descarga la última versión. Los datos no se borran.</p>
           </div>
 
@@ -1393,10 +1394,10 @@
     </div>
   </div>
 
-  <script src="js/app.js?v=3.10.0"></script>
-  <script src="js/cloud-sync.js?v=3.10.0"></script>
+  <script src="js/app.js?v=3.11.0"></script>
+  <script src="js/cloud-sync.js?v=3.11.0"></script>
   <script>
-    window.FAMI_VERSION = '3.10.0';
+    window.FAMI_VERSION = '3.11.0';
     // Registro del Service Worker (instalación como app). updateViaCache 'none' obliga a revisar sw.js en cada apertura.
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
