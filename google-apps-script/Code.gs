@@ -18,7 +18,10 @@ var FAMI = {
   NOMBRE_HOJA: 'FAMIFINANZAS_DB',
   MAX_HISTORIAL: 60,
   MAX_ADJUNTO_BYTES: 8 * 1024 * 1024,
-  ZONA: 'America/Bogota'
+  ZONA: 'America/Bogota',
+  MAX_SOLICITUDES_CORREO_10MIN: 3,
+  MAX_SOLICITUDES_HORA: 20,
+  CACHE_AUTH_SEG: 300
 };
 
 // -------------------------------------------------------------------------
@@ -53,10 +56,18 @@ function configurarFamifinanzas() {
     props.setProperty('FAMI_TOKEN', generarClave_());
   }
 
+  // El dueño del script queda autorizado y recibe las solicitudes de acceso
+  var dueno = correoDueno_();
+  if (dueno) {
+    props.setProperty('OWNER_EMAIL', dueno);
+    autorizarUsuario_(SpreadsheetApp.openById(props.getProperty('SHEET_ID')), dueno, 'Administrador');
+  }
+
   Logger.log('Configuración lista.');
   Logger.log('Carpeta en Drive: ' + carpeta.getUrl());
   Logger.log('Hoja de cálculo: ' + SpreadsheetApp.openById(props.getProperty('SHEET_ID')).getUrl());
   Logger.log('CLAVE DE ACCESO (cópiela en la app, Configuración > Sincronización en la nube): ' + props.getProperty('FAMI_TOKEN'));
+  Logger.log('Las solicitudes de acceso por correo llegarán a: ' + (dueno || '(no se pudo leer el correo del dueño)'));
 }
 
 /** Muestra la clave actual en el registro de ejecución. */
@@ -75,8 +86,14 @@ function cambiarClave() {
 // 2. PUNTOS DE ENTRADA WEB
 // -------------------------------------------------------------------------
 
-/** GET no expone datos: solo confirma que el servicio está publicado. */
-function doGet() {
+/**
+ * GET no expone datos. Sin parámetros confirma que el servicio está publicado.
+ * Con ?a=revisar&id=...&k=... muestra la página de aprobación enlazada desde el correo.
+ * La aprobación exige pulsar un botón (los antivirus de correo que abren enlaces no aprueban nada).
+ */
+function doGet(e) {
+  var p = (e && e.parameter) || {};
+  if (p.a === 'revisar' && p.id && p.k) return paginaRevision_(p.id, p.k);
   return responder_({ ok: true, servicio: 'FAMIFINANZAS', mensaje: 'Servicio activo. Use la aplicación para sincronizar.' });
 }
 
@@ -98,9 +115,16 @@ function doPost(e) {
     if (!clave) {
       return responder_({ ok: false, error: 'El servidor no está configurado. Ejecute configurarFamifinanzas() en el editor de Apps Script.' });
     }
-    if (!clavesIguales_(String(req.token || ''), clave)) {
-      return responder_({ ok: false, error: 'Clave de acceso incorrecta.', auth: false });
+    // Acciones que no requieren sesión: pedir acceso y consultar el estado de la solicitud
+    if (req.action === 'requestAccess') return responder_(accionSolicitarAcceso_(props, req));
+    if (req.action === 'checkAccess') return responder_(accionEstadoSolicitud_(props, req));
+
+    var sesion = autenticar_(props, String(req.token || ''), clave);
+    if (!sesion) {
+      return responder_({ ok: false, error: 'Acceso no autorizado o revocado. Vuelva a ingresar con su correo.', auth: false });
     }
+    if (sesion.nombre) req.author = sesion.nombre;
+    if (req.action === 'whoami') return responder_({ ok: true, email: sesion.email || '', name: sesion.nombre || '', master: !!sesion.master });
 
     switch (req.action) {
       case 'ping': return responder_(accionPing_(props));
@@ -108,6 +132,7 @@ function doPost(e) {
       case 'push': return responder_(accionPush_(props, req));
       case 'uploadAttachment': return responder_(accionSubirAdjunto_(props, req));
       case 'getAttachment': return responder_(accionLeerAdjunto_(props, req));
+      case 'backupDevice': return responder_(accionRespaldoDispositivo_(props, req));
       default: return responder_({ ok: false, error: 'Acción no reconocida: ' + req.action });
     }
   } catch (err) {
@@ -233,6 +258,228 @@ function accionLeerAdjunto_(props, req) {
 }
 
 // -------------------------------------------------------------------------
+// 3B. ACCESO POR CORREO (solicitud -> aprobación del dueño -> token por dispositivo)
+// -------------------------------------------------------------------------
+
+/**
+ * Registra una solicitud de acceso para este dispositivo.
+ * - Correo nuevo: el dueño recibe un correo con botones Aprobar / Rechazar.
+ * - Correo ya autorizado: la persona recibe un correo para confirmar el nuevo dispositivo.
+ * Devuelve requestId y deviceToken; el token solo sirve cuando la solicitud queda aprobada.
+ */
+function accionSolicitarAcceso_(props, req) {
+  var correo = String(req.email || '').trim().toLowerCase();
+  var nombre = texto_(req.name, 60).trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) return { ok: false, error: 'Escriba un correo electrónico válido.' };
+  if (!nombre) return { ok: false, error: 'Escriba su nombre.' };
+
+  var cache = CacheService.getScriptCache();
+  var kCorreo = 'sol_' + hash_(correo).slice(0, 20);
+  var nCorreo = Number(cache.get(kCorreo) || 0);
+  var nHora = Number(cache.get('sol_hora') || 0);
+  if (nCorreo >= FAMI.MAX_SOLICITUDES_CORREO_10MIN) return { ok: false, error: 'Ya se enviaron varias solicitudes para este correo. Espere unos minutos y revise su bandeja.' };
+  if (nHora >= FAMI.MAX_SOLICITUDES_HORA) return { ok: false, error: 'Hay demasiadas solicitudes en este momento. Intente en una hora.' };
+  cache.put(kCorreo, String(nCorreo + 1), 600);
+  cache.put('sol_hora', String(nHora + 1), 3600);
+
+  var ss = SpreadsheetApp.openById(props.getProperty('SHEET_ID'));
+  var usuario = buscarUsuario_(ss, correo);
+  if (usuario && usuario.estado === 'bloqueado') return { ok: false, error: 'Este correo no tiene acceso. Hable con el administrador de la familia.' };
+
+  var dueno = props.getProperty('OWNER_EMAIL') || correoDueno_();
+  if (!dueno) return { ok: false, error: 'El servidor no tiene configurado el correo del administrador. Ejecute configurarFamifinanzas().' };
+
+  var id = 'req_' + generarClave_().slice(0, 16);
+  var deviceToken = generarClave_();
+  var claveAprob = generarClave_().slice(0, 32);
+  var tipo = usuario && usuario.estado === 'activo' ? 'propio' : 'dueno';
+  var dispositivo = texto_(req.device, 120);
+
+  var hoja = ss.getSheetByName('Accesos');
+  hoja.appendRow([id, correo, nombre, dispositivo, 'pendiente', tipo, hash_(deviceToken), hash_(claveAprob), ahora_(), '', '']);
+
+  var enlace = urlServicio_() + '?a=revisar&id=' + encodeURIComponent(id) + '&k=' + encodeURIComponent(claveAprob);
+  if (tipo === 'propio') {
+    enviarCorreo_(correo, 'Confirme el ingreso a FAMIFINANZAS',
+      '<p>Hola ' + escHtml_(nombre) + ',</p><p>Se pidió entrar a FAMIFINANZAS con su correo desde: <strong>' + escHtml_(dispositivo || 'un dispositivo') + '</strong>.</p>' +
+      '<p>Si fue usted, confirme con el botón. Si no fue usted, ignore este correo.</p>', enlace, 'Confirmar ingreso');
+  } else {
+    enviarCorreo_(dueno, 'Solicitud de acceso a FAMIFINANZAS: ' + nombre,
+      '<p><strong>' + escHtml_(nombre) + '</strong> (' + escHtml_(correo) + ') pidió acceso a las finanzas de la familia desde: <strong>' +
+      escHtml_(dispositivo || 'un dispositivo') + '</strong>.</p><p>Si la conoce y debe tener acceso, apruebe la solicitud.</p>', enlace, 'Revisar y aprobar');
+  }
+  return { ok: true, requestId: id, deviceToken: deviceToken, mode: tipo };
+}
+
+/** Estado de una solicitud: pendiente | aprobado | rechazado | revocado. */
+function accionEstadoSolicitud_(props, req) {
+  var ss = SpreadsheetApp.openById(props.getProperty('SHEET_ID'));
+  var fila = buscarSolicitud_(ss, String(req.requestId || ''));
+  if (!fila || fila.hashToken !== hash_(String(req.deviceToken || ''))) return { ok: false, error: 'Solicitud no encontrada. Vuelva a pedir acceso.' };
+  return { ok: true, status: fila.estado, name: fila.nombre, email: fila.correo };
+}
+
+/** Página que abre el botón del correo: muestra la solicitud y pide pulsar Aprobar / Rechazar / Confirmar. */
+function paginaRevision_(id, k) {
+  var ss = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHEET_ID'));
+  var fila = buscarSolicitud_(ss, id);
+  var cuerpo;
+  if (!fila || fila.hashClave !== hash_(k)) {
+    cuerpo = '<h2>Enlace no válido</h2><p>La solicitud no existe o el enlace está incompleto.</p>';
+  } else if (fila.estado !== 'pendiente') {
+    cuerpo = '<h2>Solicitud ya resuelta</h2><p>Estado: <strong>' + escHtml_(fila.estado) + '</strong>.</p>';
+  } else {
+    var propio = fila.tipo === 'propio';
+    cuerpo = '<h2>' + (propio ? 'Confirmar ingreso' : 'Solicitud de acceso') + '</h2>' +
+      '<p><strong>' + escHtml_(fila.nombre) + '</strong><br>' + escHtml_(fila.correo) + '<br><small>' + escHtml_(fila.dispositivo) + '</small></p>' +
+      '<div id="btns">' +
+      '<button class="ok" onclick="resolver(\'aprobado\')">' + (propio ? 'Sí, soy yo' : 'Aprobar acceso') + '</button>' +
+      '<button class="no" onclick="resolver(\'rechazado\')">' + (propio ? 'No fui yo' : 'Rechazar') + '</button></div>' +
+      '<p id="msg"></p>' +
+      '<script>function resolver(d){document.getElementById("btns").style.display="none";document.getElementById("msg").textContent="Procesando...";' +
+      'google.script.run.withSuccessHandler(function(t){document.getElementById("msg").textContent=t;})' +
+      '.withFailureHandler(function(e){document.getElementById("msg").textContent="Error: "+e.message;})' +
+      '.resolverSolicitud(' + JSON.stringify(id) + ',' + JSON.stringify(k) + ',d);}</script>';
+  }
+  var html = '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<style>body{font-family:Arial,sans-serif;max-width:460px;margin:40px auto;padding:0 20px;color:#0f172a}h2{color:#4f46e5}' +
+    'button{font-size:16px;padding:12px 18px;border:0;border-radius:8px;margin:6px 6px 0 0;cursor:pointer;color:#fff}.ok{background:#059669}.no{background:#dc2626}</style>' +
+    '</head><body><h1 style="font-size:20px">FAMIFINANZAS</h1>' + cuerpo + '</body></html>';
+  return HtmlService.createHtmlOutput(html).setTitle('FAMIFINANZAS - Acceso');
+}
+
+/** Llamada desde la página de revisión (google.script.run). */
+function resolverSolicitud(id, k, decision) {
+  if (decision !== 'aprobado' && decision !== 'rechazado') throw new Error('Decisión no válida.');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var ss = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHEET_ID'));
+    var fila = buscarSolicitud_(ss, String(id));
+    if (!fila || fila.hashClave !== hash_(String(k))) throw new Error('Enlace no válido.');
+    if (fila.estado !== 'pendiente') return 'Esta solicitud ya estaba resuelta (' + fila.estado + ').';
+    var hoja = ss.getSheetByName('Accesos');
+    hoja.getRange(fila.fila, 5).setValue(decision);
+    hoja.getRange(fila.fila, 10).setValue(ahora_());
+    if (decision === 'aprobado') {
+      autorizarUsuario_(ss, fila.correo, fila.nombre);
+      registrarBitacora_(ss, [{ accion: 'ACCESO', entidad: 'Usuario', id: fila.correo,
+        descripcion: fila.nombre + ' entró desde ' + (fila.dispositivo || 'un dispositivo') + (fila.tipo === 'propio' ? ' (confirmado por correo)' : ' (aprobado por el administrador)') }],
+        Number(PropertiesService.getScriptProperties().getProperty('VERSION') || 0), fila.nombre, fila.dispositivo, ahora_());
+      if (fila.tipo === 'dueno') {
+        try {
+          enviarCorreo_(fila.correo, 'Bienvenida a FAMIFINANZAS',
+            '<p>Hola ' + escHtml_(fila.nombre) + ',</p><p>Su acceso fue aprobado. Vuelva a la aplicación: entrará automáticamente.</p>', '', '');
+        } catch (err) { console.error(err); }
+      }
+      return fila.tipo === 'propio' ? 'Listo. Vuelva a la aplicación: ya puede entrar.' : 'Acceso aprobado para ' + fila.nombre + '. Ya puede entrar en su dispositivo.';
+    }
+    return 'Solicitud rechazada. Ese dispositivo no tendrá acceso.';
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Valida el token: clave maestra o token de un dispositivo aprobado con usuario activo. */
+function autenticar_(props, token, claveMaestra) {
+  if (!token) return null;
+  if (clavesIguales_(token, claveMaestra)) return { master: true, nombre: '' };
+  var h = hash_(token);
+  var cache = CacheService.getScriptCache();
+  var enCache = cache.get('auth_' + h);
+  if (enCache) return JSON.parse(enCache);
+  var ss = SpreadsheetApp.openById(props.getProperty('SHEET_ID'));
+  var hoja = ss.getSheetByName('Accesos');
+  var n = hoja.getLastRow();
+  if (n < 2) return null;
+  var datos = hoja.getRange(2, 1, n - 1, 11).getValues();
+  for (var i = 0; i < datos.length; i++) {
+    if (datos[i][6] === h && datos[i][4] === 'aprobado') {
+      var u = buscarUsuario_(ss, String(datos[i][1]));
+      if (!u || u.estado !== 'activo') return null;
+      hoja.getRange(i + 2, 11).setValue(ahora_());
+      var sesion = { email: String(datos[i][1]), nombre: String(datos[i][2]) };
+      cache.put('auth_' + h, JSON.stringify(sesion), FAMI.CACHE_AUTH_SEG);
+      return sesion;
+    }
+  }
+  return null;
+}
+
+function buscarSolicitud_(ss, id) {
+  var hoja = ss.getSheetByName('Accesos');
+  var n = hoja.getLastRow();
+  if (n < 2 || !id) return null;
+  var datos = hoja.getRange(2, 1, n - 1, 11).getValues();
+  for (var i = datos.length - 1; i >= 0; i--) {
+    if (datos[i][0] === id) {
+      return { fila: i + 2, id: datos[i][0], correo: String(datos[i][1]), nombre: String(datos[i][2]), dispositivo: String(datos[i][3]),
+        estado: String(datos[i][4]), tipo: String(datos[i][5]), hashToken: String(datos[i][6]), hashClave: String(datos[i][7]) };
+    }
+  }
+  return null;
+}
+
+function buscarUsuario_(ss, correo) {
+  var hoja = ss.getSheetByName('Usuarios');
+  var n = hoja.getLastRow();
+  if (n < 2) return null;
+  var datos = hoja.getRange(2, 1, n - 1, 4).getValues();
+  for (var i = 0; i < datos.length; i++) {
+    if (String(datos[i][0]).trim().toLowerCase() === correo) {
+      return { fila: i + 2, correo: correo, nombre: String(datos[i][1]), estado: String(datos[i][2]).trim().toLowerCase() || 'activo' };
+    }
+  }
+  return null;
+}
+
+function autorizarUsuario_(ss, correo, nombre) {
+  correo = String(correo).trim().toLowerCase();
+  var u = buscarUsuario_(ss, correo);
+  if (u) return;
+  ss.getSheetByName('Usuarios').appendRow([correo, nombre || '', 'activo', ahora_()]);
+}
+
+function correoDueno_() {
+  try { return String(Session.getEffectiveUser().getEmail() || '').toLowerCase(); } catch (err) { return ''; }
+}
+
+function urlServicio_() {
+  return ScriptApp.getService().getUrl();
+}
+
+function enviarCorreo_(para, asunto, htmlIntro, enlace, textoBoton) {
+  var boton = enlace
+    ? '<p style="margin:24px 0"><a href="' + enlace + '" style="background:#4f46e5;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold">' + escHtml_(textoBoton) + '</a></p>'
+    : '';
+  MailApp.sendEmail({
+    to: para,
+    subject: asunto,
+    name: 'FAMIFINANZAS',
+    htmlBody: '<div style="font-family:Arial,sans-serif;font-size:15px;color:#0f172a">' + htmlIntro + boton +
+      '<p style="color:#64748b;font-size:12px">Mensaje automático de FAMIFINANZAS.</p></div>'
+  });
+}
+
+function hash_(texto) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(texto), Utilities.Charset.UTF_8);
+  return bytes.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
+}
+
+function escHtml_(s) {
+  return String(s === undefined || s === null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+/** Guarda en Drive una copia del estado que tenía un dispositivo antes de conectarse (no se pierde nada). */
+function accionRespaldoDispositivo_(props, req) {
+  if (!req.state || typeof req.state !== 'object') return { ok: false, error: 'No llegó el respaldo.' };
+  var carpeta = DriveApp.getFolderById(props.getProperty('HISTORY_FOLDER_ID'));
+  var nombre = 'respaldo_dispositivo_' + limpiarNombre_(texto_(req.author, 40)) + '_' + Utilities.formatDate(new Date(), FAMI.ZONA, 'yyyyMMdd-HHmmss') + '.json';
+  carpeta.createFile(nombre, JSON.stringify(req.state), MimeType.PLAIN_TEXT);
+  return { ok: true };
+}
+
+// -------------------------------------------------------------------------
 // 4. ESTADO E HISTORIAL
 // -------------------------------------------------------------------------
 
@@ -347,7 +594,9 @@ var ENCABEZADOS = {
   Obligaciones: ['ID', 'Nombre', 'Categoría', 'Tipo', 'Monto', 'Responsable', 'Estado', 'Momento de pago', 'Capital deuda', 'Tasa', 'Tipo de tasa', 'Plazo (meses)', 'Cuotas pagadas'],
   Pagos: ['Mes', 'ID pago', 'Obligación', 'Categoría', 'Estado', 'Fecha', 'Hora', 'Pagado por', 'Monto', 'Notas', 'Comprobante', 'Enlace comprobante'],
   Ahorro: ['ID', 'Meta', 'Destino', 'Valor meta', 'Mes inicio', 'Mes fin', 'Método', 'Activa', 'Total planificado', 'Total real'],
-  Bitacora: ['Fecha y hora', 'Versión', 'Autor', 'Dispositivo', 'Acción', 'Entidad', 'ID', 'Descripción']
+  Bitacora: ['Fecha y hora', 'Versión', 'Autor', 'Dispositivo', 'Acción', 'Entidad', 'ID', 'Descripción'],
+  Usuarios: ['Correo', 'Nombre', 'Estado (activo / bloqueado)', 'Autorizado el'],
+  Accesos: ['ID solicitud', 'Correo', 'Nombre', 'Dispositivo', 'Estado (pendiente / aprobado / rechazado / revocado)', 'Tipo', 'Token (huella)', 'Clave de aprobación (huella)', 'Solicitado', 'Resuelto', 'Último uso']
 };
 
 function prepararHojas_(ss) {

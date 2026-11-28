@@ -13,6 +13,10 @@
 (function () {
   'use strict';
 
+  // Servicio de la familia (Apps Script). La URL sola no da acceso: cada dispositivo necesita aprobación por correo.
+  const DEFAULT_URL = 'https://script.google.com/macros/s/AKfycbznX3gSg8c96KfhXjrLzoEeQbKORYw5G4QflXvWZzlRrQCHKocwwUWYflc5Jaworxoc/exec';
+  const PENDING_KEY = 'famifinanzas_cloud_pending_v1';
+  const SKIP_KEY = 'famifinanzas_cloud_skip_session';
   const CFG_KEY = 'famifinanzas_cloud_cfg_v1';
   const BASE_KEY = 'famifinanzas_cloud_base_v1';
   const LOCAL_ONLY_KEYS = ['currentTab', 'currentMonth'];
@@ -192,11 +196,15 @@
     }
 
     deviceId() {
-      if (!this.cfg.deviceId) {
-        this.cfg.deviceId = 'dev_' + Math.random().toString(36).slice(2, 10);
+      // Identificador estable del dispositivo, exista o no la configuración de la nube
+      let id = (this.cfg && this.cfg.deviceId) || localStorage.getItem('famifinanzas_device_id');
+      if (!id) id = 'dev_' + Math.random().toString(36).slice(2, 10);
+      try { localStorage.setItem('famifinanzas_device_id', id); } catch (e) { /* almacenamiento lleno */ }
+      if (this.cfg && !this.cfg.deviceId) {
+        this.cfg.deviceId = id;
         this.saveJSON(CFG_KEY, this.cfg);
       }
-      return this.cfg.deviceId;
+      return id;
     }
 
     deviceLabel() {
@@ -240,10 +248,147 @@
       return data;
     }
 
+    /** Llamada sin sesión (solo para pedir acceso y consultar la solicitud). */
+    async callPublic(action, payload) {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 45000);
+      try {
+        const res = await fetch(DEFAULT_URL, { method: 'POST', redirect: 'follow', body: JSON.stringify(Object.assign({ action }, payload || {})), signal: ctrl.signal });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || 'Error del servidor.');
+        return data;
+      } catch (e) {
+        if (e.name === 'AbortError' || e instanceof TypeError) throw new Error('Sin conexión con el servidor. Revise internet e intente de nuevo.');
+        throw e;
+      } finally {
+        clearTimeout(t);
+      }
+    }
+
+    // ---------- ingreso con correo ----------
+    showGate(view, message) {
+      const gate = document.getElementById('login-gate');
+      if (!gate) return;
+      gate.classList.add('active');
+      gate.querySelectorAll('[data-gate-view]').forEach(el => { el.hidden = el.getAttribute('data-gate-view') !== view; });
+      const msg = document.getElementById('gate-message');
+      if (msg) msg.textContent = message || '';
+      const pending = this.loadJSON(PENDING_KEY);
+      const who = document.getElementById('gate-wait-text');
+      if (who && pending) {
+        who.textContent = pending.mode === 'propio'
+          ? `Le enviamos un correo a ${pending.email}. Ábralo y pulse "Sí, soy yo". Esta pantalla seguirá sola.`
+          : `Se envió la solicitud al administrador de la familia. Cuando la apruebe, esta pantalla entrará sola.`;
+      }
+      if (view === 'form') {
+        const e = document.getElementById('gate-email');
+        const n = document.getElementById('gate-name');
+        const last = this.loadJSON(PENDING_KEY) || {};
+        if (e && !e.value && last.email) e.value = last.email;
+        if (n && !n.value && last.name) n.value = last.name;
+      }
+    }
+
+    hideGate() {
+      const gate = document.getElementById('login-gate');
+      if (gate) gate.classList.remove('active');
+    }
+
+    async handleGateSubmit(e) {
+      e.preventDefault();
+      const email = (document.getElementById('gate-email').value || '').trim();
+      const name = (document.getElementById('gate-name').value || '').trim();
+      const btn = document.getElementById('gate-submit');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await this.callPublic('requestAccess', { email, name, device: this.deviceLabel() });
+        this.saveJSON(PENDING_KEY, { email: email.toLowerCase(), name, requestId: res.requestId, deviceToken: res.deviceToken, mode: res.mode, at: Date.now() });
+        this.showGate('wait');
+        this.pollAccess();
+      } catch (err) {
+        this.showGate('form', err.message);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    cancelPending() {
+      clearTimeout(this.pollTimer);
+      localStorage.removeItem(PENDING_KEY);
+      this.showGate('form');
+    }
+
+    skipGate() {
+      try { sessionStorage.setItem(SKIP_KEY, '1'); } catch (e) { /* sin sessionStorage */ }
+      clearTimeout(this.pollTimer);
+      this.hideGate();
+    }
+
+    async pollAccess() {
+      clearTimeout(this.pollTimer);
+      const pending = this.loadJSON(PENDING_KEY);
+      if (!pending) return this.showGate('form');
+      try {
+        const res = await this.callPublic('checkAccess', { requestId: pending.requestId, deviceToken: pending.deviceToken });
+        if (res.status === 'aprobado') return this.onApproved(pending);
+        if (res.status !== 'pendiente') {
+          localStorage.removeItem(PENDING_KEY);
+          return this.showGate('form', 'La solicitud fue rechazada. Si cree que es un error, hable con el administrador.');
+        }
+      } catch (err) {
+        console.warn('Consulta de acceso:', err.message);
+      }
+      this.pollTimer = setTimeout(() => this.pollAccess(), 4000);
+    }
+
+    onApproved(pending) {
+      localStorage.removeItem(PENDING_KEY);
+      localStorage.removeItem(BASE_KEY);
+      this.cfg = Object.assign({}, this.cfg || {}, {
+        url: DEFAULT_URL, token: pending.deviceToken, author: pending.name, email: pending.email, autoAdopt: true
+      });
+      this.saveJSON(CFG_KEY, this.cfg);
+      this.hideGate();
+      if (this.app.showToast) this.app.showToast('Acceso aprobado. Cargando los datos de la familia...', 'ok');
+      this.fillSettingsForm();
+      this.start();
+    }
+
+    /** La sesión dejó de ser válida (revocada o bloqueada): se vuelve a pedir el correo. */
+    sessionRejected(message) {
+      clearInterval(this.poller);
+      this.poller = null;
+      const email = this.cfg && this.cfg.email;
+      const name = this.cfg && this.cfg.author;
+      localStorage.removeItem(CFG_KEY);
+      localStorage.removeItem(BASE_KEY);
+      this.cfg = null;
+      localStorage.removeItem(PENDING_KEY);
+      this.setStatus('off', message);
+      this.showGate('form', message);
+      if (email) {
+        const e = document.getElementById('gate-email');
+        const n = document.getElementById('gate-name');
+        if (e) e.value = email;
+        if (n) n.value = name || '';
+      }
+    }
+
     // ---------- ciclo de vida ----------
     start() {
       this.renderStatus();
-      if (!this.isConfigured()) return;
+      if (!this.isConfigured()) {
+        let skip = false;
+        try { skip = sessionStorage.getItem(SKIP_KEY) === '1'; } catch (e) { /* sin sessionStorage */ }
+        if (skip) return;
+        if (this.loadJSON(PENDING_KEY) && this.loadJSON(PENDING_KEY).requestId) {
+          this.showGate('wait');
+          this.pollAccess();
+        } else {
+          this.showGate('form');
+        }
+        return;
+      }
       this.sync();
       if (!this.poller) {
         this.poller = setInterval(() => {
@@ -309,6 +454,11 @@
         if (e.offline) console.warn('Sincronización pendiente:', e.message);
         else console.error('Sincronización:', e);
         this.lastError = e.message;
+        if (e.auth && this.cfg && this.cfg.email) {
+          this.busy = false;
+          this.sessionRejected('Su acceso fue retirado o venció. Ingrese de nuevo con su correo.');
+          return;
+        }
         if (e.offline) this.setStatus('offline', e.message + ' Los cambios siguen guardados en este dispositivo.');
         else this.setStatus('error', e.message);
       } finally {
@@ -336,6 +486,23 @@
       // Primer enlace de este dispositivo con una nube que ya tiene datos
       if (!base) {
         const res = await this.call('pull', { sinceVersion: -1 });
+        if (res.version > 0 && res.state && this.cfg.autoAdopt) {
+          // Ingreso por correo: se usa la información de la familia. Lo que había en el dispositivo se guarda en Drive.
+          const localPeople = (localAtStart.people || []).length;
+          if (localPeople || Object.keys(localAtStart.payments || {}).length) {
+            try {
+              await this.call('backupDevice', { state: localAtStart, author: this.cfg.author || '' }, 60000);
+            } catch (err) {
+              console.warn('No se pudo respaldar el estado previo del dispositivo:', err.message);
+            }
+          }
+          this.applyIncoming(localAtStart, res.state, true);
+          this.setBase(res.version, res.state);
+          delete this.cfg.autoAdopt;
+          this.saveJSON(CFG_KEY, this.cfg);
+          if (this.hasPendingChanges()) this.again = true;
+          return;
+        }
         if (res.version > 0 && res.state) {
           const useCloud = confirm(
             'La nube ya tiene datos de FAMIFINANZAS (versión ' + res.version + ', actualizada por ' + (res.updatedBy || 'otro dispositivo') + ').\n\n' +
@@ -534,6 +701,7 @@
       this.cfg = null;
       this.setStatus('off', 'Sincronización desactivada.');
       this.fillSettingsForm();
+      this.showGate('form');
     }
 
     // ---------- interfaz ----------
@@ -571,6 +739,7 @@
         const parts = [
           '<strong>' + escapeHTML(labels[this.status] || '') + '</strong>',
           this.message ? escapeHTML(this.message) : '',
+          this.isConfigured() && this.cfg.email ? 'Conectado como: ' + escapeHTML(this.cfg.author || '') + ' (' + escapeHTML(this.cfg.email) + ')' : '',
           this.isConfigured() && base ? 'Versión en la nube: ' + escapeHTML(base.version) : '',
           this.cfg && this.cfg.lastSync ? 'Última sincronización: ' + escapeHTML(this.cfg.lastSync) : ''
         ].filter(Boolean);
@@ -587,8 +756,8 @@
       const t = document.getElementById('cloud-token');
       const a = document.getElementById('cloud-author');
       const list = document.getElementById('cloud-author-options');
-      if (u) u.value = (this.cfg && this.cfg.url) || '';
-      if (t) t.value = (this.cfg && this.cfg.token) || '';
+      if (u) u.value = (this.cfg && this.cfg.url) || DEFAULT_URL;
+      if (t) t.value = (this.cfg && !this.cfg.email && this.cfg.token) || '';
       if (a) a.value = (this.cfg && this.cfg.author) || '';
       if (list) {
         list.innerHTML = (this.app.state.people || []).map(p => '<option value="' + escapeHTML(p.name) + '"></option>').join('');

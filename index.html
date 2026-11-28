@@ -17,7 +17,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Famifinanzas">
   <meta name="theme-color" content="#4f46e5">
-  <link rel="stylesheet" href="css/style.css?v=3.7.0">
+  <link rel="stylesheet" href="css/style.css?v=3.8.0">
   <!-- Chart.js para visualizaciones gráficas interactivas -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
@@ -26,6 +26,33 @@
   <!-- ==========================================
        HEADER PRINCIPAL CON LOGO, TITULO Y BOTÓN GUARDAR
        ========================================== -->
+  <!-- INGRESO CON CORREO (se muestra si este dispositivo aún no está conectado a la familia) -->
+  <div id="login-gate" class="login-gate" role="dialog" aria-modal="true" aria-labelledby="gate-title">
+    <div class="login-card">
+      <img src="logofamiliaicono.png" alt="" class="login-logo">
+      <h2 id="gate-title">FAMIFINANZAS</h2>
+
+      <form data-gate-view="form" onsubmit="FamiCloud.handleGateSubmit(event)">
+        <p class="login-lead">Ingrese con su correo. La primera vez, el administrador de la familia aprueba su acceso desde su correo.</p>
+        <label for="gate-name">Su nombre</label>
+        <input type="text" id="gate-name" class="form-input" placeholder="Ej: Karen" autocomplete="given-name" required>
+        <label for="gate-email">Su correo electrónico</label>
+        <input type="email" id="gate-email" class="form-input" placeholder="nombre@gmail.com" autocomplete="email" required>
+        <button type="submit" id="gate-submit" class="btn btn-primary login-btn">Solicitar acceso</button>
+        <p id="gate-message" class="login-error" role="alert"></p>
+      </form>
+
+      <div data-gate-view="wait" hidden>
+        <div class="login-spinner" aria-hidden="true"></div>
+        <p class="login-lead"><strong>Esperando aprobación...</strong></p>
+        <p id="gate-wait-text" class="login-lead"></p>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="FamiCloud.cancelPending()">Usar otro correo</button>
+      </div>
+
+      <button type="button" class="login-skip" onclick="FamiCloud.skipGate()">Continuar sin conectar (solo este dispositivo)</button>
+    </div>
+  </div>
+
   <header class="top-bar">
     <div class="top-bar-brand">
       <div class="logo-icon logo-icon-img">
@@ -469,10 +496,16 @@
               <h3>Sincronización en la Nube (Google Drive)</h3>
             </div>
             <p class="card-text" style="margin-bottom: 1rem;">
-              Guarda automáticamente en Google Drive cada cambio: integrantes, obligaciones, pagos, metas de ahorro y comprobantes adjuntos.
-              Los datos siguen guardándose primero en este dispositivo; si no hay internet, se suben al recuperar la conexión.
-              Instrucciones de instalación: <code>google-apps-script/INSTALACION.md</code>.
+              Cada cambio (integrantes, obligaciones, pagos, ahorro y comprobantes) se guarda en el Google Drive de la familia.
+              Si no hay internet, se guarda en este dispositivo y se sube al volver la conexión.
             </p>
+            <p id="cloud-status-detail" class="cloud-status-detail"></p>
+            <div class="settings-action-row">
+              <button type="button" id="cloud-sync-now-btn" class="btn btn-primary" onclick="FamiCloud.sync()" disabled>Sincronizar ahora</button>
+              <button type="button" id="cloud-disconnect-btn" class="btn btn-secondary" onclick="FamiCloud.disconnect()" disabled>Cerrar sesión en este dispositivo</button>
+            </div>
+            <details class="cloud-advanced">
+              <summary>Conexión manual con clave (avanzado)</summary>
             <form id="form-cloud-settings" onsubmit="FamiCloud.handleConnectForm(event)" autocomplete="off">
               <div class="form-group">
                 <label for="cloud-url">URL de la aplicación web de Apps Script (termina en /exec):</label>
@@ -488,12 +521,10 @@
                 <datalist id="cloud-author-options"></datalist>
               </div>
               <div class="settings-action-row">
-                <button type="submit" id="cloud-connect-btn" class="btn btn-primary">Conectar y probar</button>
-                <button type="button" id="cloud-sync-now-btn" class="btn btn-secondary" onclick="FamiCloud.sync()" disabled>Sincronizar ahora</button>
-                <button type="button" id="cloud-disconnect-btn" class="btn btn-secondary" onclick="FamiCloud.disconnect()" disabled>Desconectar este dispositivo</button>
+                <button type="submit" id="cloud-connect-btn" class="btn btn-secondary">Conectar con clave</button>
               </div>
             </form>
-            <p id="cloud-status-detail" class="cloud-status-detail"></p>
+            </details>
           </div>
 
           <div class="content-card">
@@ -1357,8 +1388,8 @@
     </div>
   </div>
 
-  <script src="js/app.js?v=3.7.0"></script>
-  <script src="js/cloud-sync.js?v=3.7.0"></script>
+  <script src="js/app.js?v=3.8.0"></script>
+  <script src="js/cloud-sync.js?v=3.8.0"></script>
   <script>
     // Registro del Service Worker para habilitar la instalación como PWA
     if ('serviceWorker' in navigator) {

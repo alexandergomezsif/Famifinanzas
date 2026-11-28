@@ -53,6 +53,19 @@ En FAMIFINANZAS: **Configuración → Sincronización en la Nube (Google Drive)*
 
 El indicador **Nube** de la barra superior muestra: *al día*, *pendiente*, *sincronizando*, *sin conexión* o *error* (al pulsarlo abre la configuración).
 
+## Ingreso de la familia con correo (sin URL ni clave)
+
+La app ya trae integrada la dirección del servicio de la familia. Para entrar:
+
+1. La persona abre el enlace de la app, escribe su nombre y correo y pulsa **Solicitar acceso**.
+2. Al administrador (la cuenta de Google dueña del script) le llega un correo con el botón **Revisar y aprobar**. Ese botón abre una página donde se pulsa **Aprobar acceso**. Abrir el enlace no aprueba nada; hace falta pulsar el botón.
+3. La pantalla de la persona entra sola y carga los datos de la familia. Lo que tuviera antes ese dispositivo se guarda como respaldo en `Historial/`.
+4. Si después borra el caché o usa otro dispositivo con el **mismo correo**, el correo de confirmación le llega **a ella** ("Sí, soy yo"), sin molestar al administrador.
+
+**Quitar el acceso:** en la hoja `FAMIFINANZAS_DB`, pestaña `Usuarios`, cambie el estado a `bloqueado` (o en `Accesos` ponga `revocado` en un dispositivo). El cambio aplica en máximo 5 minutos.
+
+**Después de actualizar `Code.gs`:** ejecute de nuevo `configurarFamifinanzas` (crea las pestañas `Usuarios` y `Accesos` y pide el permiso para enviar correos) y publique una *Nueva versión* en la implementación existente para conservar la misma URL.
+
 ## Cómo funciona la sincronización
 
 1. Cada cambio se guarda primero en el dispositivo (funciona sin internet) y a los 1,5 s se sube.
