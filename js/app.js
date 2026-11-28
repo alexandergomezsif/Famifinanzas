@@ -2802,7 +2802,7 @@ class FinanceApp {
   }
 
   // Validación y Aplicación de Estado Restaurado con Retrocompatibilidad Total
-  applyImportedState(imported) {
+  async applyImportedState(imported) {
     if (!imported || typeof imported !== 'object') {
       alert('El formato del archivo no es válido.');
       return;
@@ -2830,6 +2830,26 @@ class FinanceApp {
 
     this.state = migrated;
     this.saveState();
+
+    // Con la nube conectada: subir TODO (incluidos comprobantes) antes de recargar.
+    // Así no se pierde nada aunque el respaldo no quepa en el almacenamiento del navegador.
+    const cloud = window.FamiCloud;
+    if (cloud && cloud.isConfigured()) {
+      this.closeModal('modal-backup');
+      this.showToast('Subiendo el respaldo a la nube (puede tardar si tiene comprobantes)...', 'info', 8000);
+      const res = await cloud.saveNow();
+      if (!res.ok) {
+        alert('El respaldo se cargó en pantalla, pero no se pudo subir a la nube: ' + res.message +
+          '\n\nNo cierre ni recargue la aplicación; pulse Guardar cuando haya conexión.');
+        this.render();
+        return;
+      }
+      this.saveState();
+      alert(`¡Respaldo restaurado y guardado en la nube (versión ${res.version})!\nSe cargaron ${peopleCount} integrantes, ${obCount} obligaciones y ${plansCount} metas de ahorro.`);
+      location.reload();
+      return;
+    }
+
     alert(`¡Copia de seguridad restaurada y adaptada exitosamente!\nSe cargaron ${peopleCount} integrantes, ${obCount} obligaciones y ${plansCount} metas de ahorro.`);
     location.reload();
   }
