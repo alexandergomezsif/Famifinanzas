@@ -1,7 +1,9 @@
 // =============================================
 // FAMIFINANZAS - SERVICE WORKER (PWA)
+// Estrategia: RED PRIMERO para los archivos de la app (siempre la última versión si hay internet),
+// copia guardada solo cuando no hay conexión. La librería de gráficos (CDN) se sirve desde la copia.
 // =============================================
-const CACHE_NAME = 'famifinanzas-v3.9.2';
+const CACHE_NAME = 'famifinanzas-v3.10.0';
 const ASSETS = [
   './',
   './index.html',
@@ -15,43 +17,46 @@ const ASSETS = [
 
 self.addEventListener('install', event => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(cache => {
-      return Promise.all(
-        ASSETS.map(url => {
-          return cache.add(url).catch(err => console.error('SW Error:', url, err));
-        })
-      );
-    })
+    caches.open(CACHE_NAME).then(cache => Promise.all(
+      ASSETS.map(url => cache.add(url).catch(err => console.warn('SW: no se pudo guardar', url, err)))
+    ))
   );
   self.skipWaiting();
 });
 
 self.addEventListener('activate', event => {
   event.waitUntil(
-    caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)))
-    )
+    caches.keys()
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k))))
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', event => {
-  const url = event.request.url;
-  // Nunca interceptar la sincronización con Google (POST, respuestas dinámicas)
-  if (event.request.method !== 'GET' ||
-      url.includes('script.google.com') ||
-      url.includes('script.googleusercontent.com')) {
+  const req = event.request;
+  const url = req.url;
+  // Nunca interceptar la sincronización con Google (POST, respuestas dinámicas) ni otros métodos
+  if (req.method !== 'GET' || url.includes('script.google.com') || url.includes('script.googleusercontent.com') || url.startsWith('chrome-extension')) {
     return;
   }
+  const mismoOrigen = new URL(url).origin === self.location.origin;
+
+  if (!mismoOrigen) {
+    // CDN (Chart.js, fuentes): copia guardada primero
+    event.respondWith(
+      caches.match(req).then(cached => cached || fetch(req).then(res => {
+        if (res.ok) { const c = res.clone(); caches.open(CACHE_NAME).then(cache => cache.put(req, c)); }
+        return res;
+      }))
+    );
+    return;
+  }
+
+  // Archivos de la app: red primero, copia si no hay internet
   event.respondWith(
-    caches.match(event.request).then(cached => {
-      return cached || fetch(event.request).then(response => {
-        if (event.request.method === 'GET' && response.status === 200 && !event.request.url.startsWith('chrome-extension')) {
-          const responseClone = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(event.request, responseClone));
-        }
-        return response;
-      });
-    })
+    fetch(req, { cache: 'no-store' }).then(res => {
+      if (res.ok) { const c = res.clone(); caches.open(CACHE_NAME).then(cache => cache.put(req, c)); }
+      return res;
+    }).catch(() => caches.match(req, { ignoreSearch: true }).then(cached => cached || caches.match('./index.html')))
   );
 });

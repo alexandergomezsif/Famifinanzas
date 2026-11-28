@@ -287,6 +287,10 @@ class FinanceApp {
     // La app siempre abre en el mes actual (antes abría en el último mes consultado y los pagos
     // terminaban registrados en la hoja de un mes anterior).
     this.state.currentMonth = this.getTodayMonth();
+    setTimeout(() => this.checkForUpdate(), 2500);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') this.checkForUpdate();
+    });
     this.charts = {};
     this.tempAttachment = null;
     this.activeDebtSimulationId = null;
@@ -850,6 +854,53 @@ class FinanceApp {
       out += `, ${h}:${String(min).padStart(2, '0')} ${suf}`;
     }
     return out;
+  }
+
+  /**
+   * Descarga la última versión publicada: sube primero los cambios pendientes, borra la copia guardada
+   * de la app (service worker y caché) y recarga. Los datos del navegador (localStorage) no se tocan.
+   */
+  async forceUpdate() {
+    const btn = document.getElementById('app-update-btn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Actualizando...'; }
+    try {
+      if (window.FamiCloud && window.FamiCloud.isConfigured() && window.FamiCloud.hasPendingChanges()) {
+        this.showToast('Guardando cambios pendientes antes de actualizar...', 'info');
+        const r = await window.FamiCloud.saveNow();
+        if (!r.ok && !confirm('No se pudieron subir los cambios pendientes (' + r.message + ').\nQuedan guardados en este dispositivo. ¿Actualizar de todas formas?')) {
+          if (btn) { btn.disabled = false; btn.textContent = 'Actualizar a la última versión'; }
+          return;
+        }
+      }
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map(r => r.unregister()));
+      }
+      if (window.caches) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map(k => caches.delete(k)));
+      }
+    } catch (e) {
+      console.warn('Actualización: no se pudo limpiar la copia guardada', e);
+    }
+    const url = location.pathname + '?actualizado=' + Date.now() + location.hash;
+    location.replace(url);
+  }
+
+  /** Revisa si hay una versión publicada más nueva que la que está corriendo y muestra el aviso. */
+  async checkForUpdate() {
+    try {
+      const res = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      const actual = window.FAMI_VERSION || '';
+      const txt = document.getElementById('app-version-text');
+      if (txt) txt.textContent = data.version && data.version !== actual
+        ? `Versión instalada: ${actual} · Disponible: ${data.version}`
+        : `Versión instalada: ${actual} (la más reciente)`;
+      const banner = document.getElementById('update-banner');
+      if (banner) banner.hidden = !(data.version && data.version !== actual);
+    } catch (e) { /* sin conexión: se revisa en la próxima apertura */ }
   }
 
   /** Mes actual en formato AAAA-MM según la fecha local del dispositivo */
