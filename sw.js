@@ -1,12 +1,13 @@
-﻿// =============================================
+// =============================================
 // FAMIFINANZAS - SERVICE WORKER (PWA)
 // =============================================
-const CACHE_NAME = 'famifinanzas-v3.5.1';
+const CACHE_NAME = 'famifinanzas-v3.7.0';
 const ASSETS = [
   './',
   './index.html',
   './css/style.css',
   './js/app.js',
+  './js/cloud-sync.js',
   './logofamiliaicono.png',
   './manifest.json',
   'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js'
@@ -35,6 +36,13 @@ self.addEventListener('activate', event => {
 });
 
 self.addEventListener('fetch', event => {
+  const url = event.request.url;
+  // Nunca interceptar la sincronización con Google (POST, respuestas dinámicas)
+  if (event.request.method !== 'GET' ||
+      url.includes('script.google.com') ||
+      url.includes('script.googleusercontent.com')) {
+    return;
+  }
   event.respondWith(
     caches.match(event.request).then(cached => {
       return cached || fetch(event.request).then(response => {

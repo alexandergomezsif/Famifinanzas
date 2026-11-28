@@ -9,6 +9,16 @@
  * MOTOR MATEMÁTICO FINANCIERO OFICIAL (Versión 1.0)
  * Implementación exacta de fórmulas de ingeniería financiera y amortización francesa.
  */
+/**
+ * Escapa texto del usuario antes de insertarlo como HTML (nombres, notas, categorías).
+ * Evita que un texto con < > " ' & rompa la interfaz o ejecute código al compartir datos entre dispositivos.
+ */
+function esc(value) {
+  return String(value === undefined || value === null ? '' : value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 class FinancialEngine {
   /**
    * Convierte tasas a periódica mensual vencida (ip)
@@ -194,7 +204,7 @@ class SavingsEngine {
       const d = this.calculateArithmeticIncrement(goal, n, A);
 
       if (method === 'arithmetic_inc' && d < 0) {
-        return { schedule: [], valid: false, error: `Plan inviable: El ahorro inicial ($${A.toLocaleString('es-ES')}) ya supera la cuota uniforme necesaria para la meta. Reduzca el ahorro inicial o aumente la meta.` };
+        return { schedule: [], valid: false, error: `Plan inviable: El ahorro inicial ($${A.toLocaleString('es-CO', { maximumFractionDigits: 0 })}) ya supera la cuota uniforme necesaria para la meta. Reduzca el ahorro inicial o aumente la meta.` };
       }
       if (method === 'arithmetic_dec' && d > 0) {
         return { schedule: [], valid: false, error: `Para un plan decreciente, el ahorro inicial debe ser mayor que la cuota promedio. Aumente el ahorro inicial.` };
@@ -263,7 +273,7 @@ class SavingsEngine {
   }
 
   static formatCOP(value) {
-    return Math.round(value).toLocaleString('es-ES');
+    return Math.round(value).toLocaleString('es-CO', { maximumFractionDigits: 0 });
   }
 }
 
@@ -669,8 +679,11 @@ class FinanceApp {
       localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this.state));
     } catch (e) {
       console.error('Error al guardar datos:', e);
-      alert('Atención: El almacenamiento local está lleno. Libere espacio o descargue una copia de seguridad.');
+      alert('Atención: El almacenamiento local está lleno. Libere espacio o descargue una copia de seguridad.' +
+        (window.FamiCloud && window.FamiCloud.isConfigured() ? '\nSe intentará subir los comprobantes a la nube para liberar espacio.' : ''));
     }
+    // Sincronización en la nube (js/cloud-sync.js). Se ejecuta aunque falle el guardado local.
+    if (window.FamiCloud) window.FamiCloud.onLocalChange();
   }
 
   init() {
@@ -750,6 +763,13 @@ class FinanceApp {
 
   switchTab(tabId) {
     this.state.currentTab = tabId;
+    const fab = document.querySelector('.fab');
+    if (fab) {
+      const fabLabel = tabId === 'people' ? 'Agregar integrante' : 'Agregar obligación';
+      fab.title = fabLabel;
+      fab.setAttribute('aria-label', fabLabel);
+      fab.style.display = (tabId === 'settings' || tabId === 'stats' || tabId === 'savings') ? 'none' : '';
+    }
 
     document.querySelectorAll('.nav-item').forEach(item => {
       if (item.getAttribute('data-tab') === tabId) {
@@ -801,15 +821,95 @@ class FinanceApp {
     const formatted = this.formatMonthDisplay(this.state.currentMonth);
     const el = document.getElementById('current-month-display');
     if (el) el.textContent = formatted;
+    const lbl = document.getElementById('payments-month-label');
+    if (lbl) lbl.textContent = formatted;
+    const picker = document.getElementById('payments-month-input');
+    if (picker) picker.value = this.state.currentMonth;
   }
 
   formatMoney(val) {
-    const num = parseFloat(val) || 0;
+    const num = Math.round(parseFloat(val) || 0);
     const curr = this.state.settings.currency || '$';
-    if (num % 1 === 0) {
-      return `${curr}${num.toLocaleString('es-ES', { maximumFractionDigits: 0 })}`;
+    return `${curr}${num.toLocaleString('es-CO', { maximumFractionDigits: 0 })}`;
+  }
+
+  /** "2026-11-05" + "14:30" -> "5 nov 2026, 2:30 p. m." */
+  formatDateTime(date, time) {
+    if (!date) return '';
+    const [y, m, d] = String(date).split('-').map(Number);
+    if (!y || !m || !d) return esc(date);
+    const meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    let out = `${d} ${meses[m - 1]} ${y}`;
+    if (time && /^\d{1,2}:\d{2}/.test(time)) {
+      let [h, min] = time.split(':').map(Number);
+      const suf = h >= 12 ? 'p. m.' : 'a. m.';
+      h = h % 12 || 12;
+      out += `, ${h}:${String(min).padStart(2, '0')} ${suf}`;
     }
-    return `${curr}${num.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return out;
+  }
+
+  /** true si el mes visible ya pasó (sus pendientes están vencidos) */
+  isPastMonth(month) {
+    const t = new Date();
+    const actual = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`;
+    return String(month) < actual;
+  }
+
+  /** Muestra un aviso breve en pantalla. tipo: 'ok' | 'error' | 'info' */
+  showToast(message, tipo = 'info', ms = 3500) {
+    let box = document.getElementById('toast-container');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'toast-container';
+      box.setAttribute('role', 'status');
+      box.setAttribute('aria-live', 'polite');
+      document.body.appendChild(box);
+    }
+    const t = document.createElement('div');
+    t.className = `toast toast-${tipo}`;
+    t.textContent = message;
+    box.appendChild(t);
+    setTimeout(() => { t.classList.add('toast-hide'); setTimeout(() => t.remove(), 400); }, ms);
+  }
+
+  /**
+   * Botón Guardar de la barra superior.
+   * Con nube configurada: guarda en el dispositivo y sube de inmediato.
+   * Sin nube: abre el centro de respaldos JSON (comportamiento anterior).
+   */
+  async handleSaveClick() {
+    this.saveState();
+    const cloud = window.FamiCloud;
+    if (!cloud || !cloud.isConfigured()) {
+      this.openBackupModal();
+      return;
+    }
+    this.showToast('Guardando en la nube...', 'info', 2000);
+    const res = await cloud.saveNow();
+    if (res.ok) this.showToast('Guardado en la nube. Versión ' + res.version + '.', 'ok');
+    else this.showToast(res.message, res.offline ? 'info' : 'error', 6000);
+  }
+
+  /** Marca un pago pendiente como pagado hoy reutilizando el formulario completo (misma lógica de guardado). */
+  quickPay(paymentId) {
+    const pay = (this.state.payments[this.state.currentMonth] || []).find(p => p.id === paymentId);
+    if (!pay) return;
+    const ob = this.state.obligations.find(o => o.id === pay.obligationId);
+    if (!confirm(`¿Marcar "${ob ? ob.name : 'este pago'}" como pagado hoy por ${this.formatMoney(pay.amount)}?`)) return;
+    this.openPaymentModal(paymentId);
+    const paidBy = document.getElementById('pay-paid-by');
+    if (paidBy && !paidBy.value && ob && ob.responsible && ob.responsible !== 'shared') paidBy.value = ob.responsible;
+    const status = document.getElementById('pay-status');
+    if (status) {
+      status.value = 'paid';
+      status.dispatchEvent(new Event('change'));
+    }
+    const form = document.querySelector('#modal-payment form');
+    if (form && form.reportValidity()) {
+      form.requestSubmit();
+      this.showToast('Pago registrado.', 'ok');
+    }
   }
 
   // Cálculos Financieros Generales
@@ -982,7 +1082,7 @@ class FinanceApp {
           const p = this.state.people.find(x => x.id === ob.responsible);
           if (p) personPraise = p.name;
         }
-        praiseDetails += `<li>👏 <strong>${ob.name}:</strong> Felicidades a <strong>${personPraise}</strong> por cancelar esta deuda, liberando ${this.formatMoney(ob.amount)}/mes.</li>`;
+        praiseDetails += `<li>👏 <strong>${esc(ob.name)}:</strong> Felicidades a <strong>${esc(personPraise)}</strong> por cancelar esta deuda, liberando ${this.formatMoney(ob.amount)}/mes.</li>`;
       });
       
       strengths.push(`
@@ -1074,7 +1174,8 @@ class FinanceApp {
       const existsInCurrent = currentMonthPayments.some(p => p.obligationId === ob.id);
       if (!existsInCurrent) {
         currentMonthPayments.push({
-          id: 'pay_' + Math.random().toString(36).substr(2, 9),
+          // Id determinístico: dos dispositivos que abren el mismo mes generan el mismo registro pendiente
+          id: `pay_${month}_${ob.id}`,
           obligationId: ob.id,
           status: 'pending',
           date: '',
@@ -1123,6 +1224,20 @@ class FinanceApp {
     if (elSavings) elSavings.textContent = this.formatMoney(calcs.totalSavings);
     if (elDebts) elDebts.textContent = this.formatMoney(calcs.totalDebts);
 
+    // Avance de pagos del mes (barra del resumen principal)
+    const mesPagos = this.state.payments[this.state.currentMonth] || [];
+    const totalMes = mesPagos.reduce((a, p) => a + (parseFloat(p.amount) || 0), 0);
+    const pagadoMes = mesPagos.filter(p => p.status === 'paid').reduce((a, p) => a + (parseFloat(p.amount) || 0), 0);
+    const pctPagado = totalMes > 0 ? Math.min(100, (pagadoMes / totalMes) * 100) : 0;
+    const bar = document.getElementById('dash-paid-bar');
+    const barText = document.getElementById('dash-paid-text');
+    if (bar) bar.style.width = `${pctPagado.toFixed(1)}%`;
+    if (barText) {
+      const pendientes = mesPagos.filter(p => p.status !== 'paid').length;
+      barText.textContent = `Pagado ${this.formatMoney(pagadoMes)} de ${this.formatMoney(totalMes)} (${Math.round(pctPagado)}%)` +
+        (pendientes ? ` · ${pendientes} pendiente${pendientes === 1 ? '' : 's'}` : ' · todo pagado');
+    }
+
     if (elPill) {
       elPill.textContent = calcs.statusText;
       elPill.className = `status-pill ${calcs.statusClass}`;
@@ -1141,7 +1256,7 @@ class FinanceApp {
             <div class="person-income-row">
               <div style="display: flex; align-items: center; gap: 0.6rem;">
                 <span style="width: 12px; height: 12px; border-radius: 50%; background-color: ${p.color};"></span>
-                <strong>${p.name}</strong>
+                <strong>${esc(p.name)}</strong>
               </div>
               <div style="text-align: right;">
                 <div>${this.formatMoney(p.income)}</div>
@@ -1157,7 +1272,9 @@ class FinanceApp {
     const pendingList = document.getElementById('dash-pending-list');
     if (pendingList) {
       const monthPayments = this.state.payments[this.state.currentMonth] || [];
-      const pending = monthPayments.filter(p => p.status === 'pending');
+      const pending = monthPayments.filter(p => p.status === 'pending')
+        .sort((a, b) => (parseFloat(b.amount) || 0) - (parseFloat(a.amount) || 0));
+      const overdue = this.isPastMonth(this.state.currentMonth);
 
       if (pending.length === 0) {
         pendingList.innerHTML = '<p class="muted-text">¡Excelente! Todas las obligaciones de este mes están pagadas.</p>';
@@ -1166,17 +1283,18 @@ class FinanceApp {
           const ob = this.state.obligations.find(o => o.id === pay.obligationId);
           if (!ob) return '';
           return `
-            <div class="item-card">
+            <div class="item-card ${overdue ? 'item-overdue' : ''}">
               <div class="item-card-header">
                 <div>
-                  <span class="item-badge badge-pending">Pendiente</span>
-                  <div class="item-title">${ob.name}</div>
-                  <div class="item-cat">${ob.category}</div>
+                  <span class="item-badge ${overdue ? 'badge-overdue' : 'badge-pending'}">${overdue ? 'Vencido' : 'Pendiente'}</span>
+                  <div class="item-title">${esc(ob.name)}</div>
+                  <div class="item-cat">${esc(ob.category)}</div>
                 </div>
                 <div class="item-amount">${this.formatMoney(pay.amount)}</div>
               </div>
               <div class="item-footer-actions">
-                <button class="btn btn-primary btn-sm" onclick="app.openPaymentModal('${pay.id}')">Registrar Pago</button>
+                <button class="btn btn-secondary btn-sm" onclick="app.openPaymentModal('${pay.id}')">Detalles</button>
+                <button class="btn btn-success btn-sm" onclick="app.quickPay('${pay.id}')">Marcar pagado</button>
               </div>
             </div>
           `;
@@ -1256,38 +1374,38 @@ class FinanceApp {
       const obRows = summary.obligations.length > 0
         ? summary.obligations.map(ob => `
             <div style="display:flex;justify-content:space-between;font-size:0.8rem;padding:0.2rem 0;border-bottom:1px solid rgba(255,255,255,0.06);">
-              <span style="color:var(--text-muted)">${ob.name} <em style="font-size:0.72rem;">(${ob.category})</em></span>
-              <span>${curr}${ob.amount.toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})}</span>
+              <span style="color:var(--text-muted)">${esc(ob.name)} <em style="font-size:0.72rem;">(${esc(ob.category)})</em></span>
+              <span>${curr}${ob.amount.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</span>
             </div>`).join('')
         : `<div style="font-size:0.8rem;color:var(--text-muted)">Sin obligaciones asignadas este mes.</div>`;
 
       return `
         <div class="person-card">
           <div class="person-card-header">
-            <div class="person-avatar" style="background-color:${p.color};">${p.name.charAt(0).toUpperCase()}</div>
+            <div class="person-avatar" style="background-color:${p.color};">${esc(p.name.charAt(0).toUpperCase())}</div>
             <div class="person-meta">
-              <h4>${p.name}</h4>
+              <h4>${esc(p.name)}</h4>
               <span class="person-share">Participación: ${share.toFixed(1)}% del ingreso familiar</span>
             </div>
           </div>
 
           <div class="person-income-row">
             <span>💰 Ingreso Mensual:</span>
-            <strong>${curr}${parseFloat(p.income).toLocaleString('es-ES',{minimumFractionDigits:2})}</strong>
+            <strong>${curr}${parseFloat(p.income).toLocaleString('es-CO', { maximumFractionDigits: 0 })}</strong>
           </div>
 
           <div style="margin:0.75rem 0;padding:0.75rem;background:rgba(255,255,255,0.04);border-radius:8px;">
             <div style="display:flex;justify-content:space-between;margin-bottom:0.4rem;">
               <span style="font-size:0.82rem;color:var(--text-muted)">📋 Total a pagar (mes):</span>
-              <strong>${curr}${summary.totalOwed.toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})}</strong>
+              <strong>${curr}${summary.totalOwed.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</strong>
             </div>
             <div style="display:flex;justify-content:space-between;margin-bottom:0.4rem;">
               <span style="font-size:0.82rem;color:var(--text-muted)">✅ Ya pagado:</span>
-              <strong style="color:#22c55e;">${curr}${summary.totalPaid.toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})}</strong>
+              <strong style="color:#22c55e;">${curr}${summary.totalPaid.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</strong>
             </div>
             <div style="display:flex;justify-content:space-between;margin-bottom:0.6rem;">
               <span style="font-size:0.82rem;color:var(--text-muted)">⏳ Pendiente:</span>
-              <strong style="color:${balanceColor};">${curr}${balance.toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})}</strong>
+              <strong style="color:${balanceColor};">${curr}${balance.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</strong>
             </div>
             <div style="background:rgba(255,255,255,0.1);border-radius:999px;height:6px;overflow:hidden;">
               <div style="width:${paidPct.toFixed(1)}%;background:#22c55e;height:100%;border-radius:999px;transition:width 0.4s;"></div>
@@ -1343,9 +1461,9 @@ class FinanceApp {
 
       this.state.people.forEach(p => {
         if (isSavingsTarget) {
-          html += `<option value="${p.id}">👤 Individual - ${p.name}</option>`;
+          html += `<option value="${p.id}">👤 Individual - ${esc(p.name)}</option>`;
         } else {
-          html += `<option value="${p.id}">${p.name}</option>`;
+          html += `<option value="${p.id}">${esc(p.name)}</option>`;
         }
       });
 
@@ -1390,7 +1508,7 @@ class FinanceApp {
         if (total > 0) {
           respBreakdown = this.state.people.map(p => {
             const part = (p.income / total) * ob.amount;
-            return `<div>• ${p.name}: ${curr}${part.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>`;
+            return `<div>• ${esc(p.name)}: ${curr}${part.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</div>`;
           }).join('');
         }
       }
@@ -1432,10 +1550,10 @@ class FinanceApp {
             <div class="item-card-header">
               <div>
                 <span class="item-badge ${typeBadge}">${typeLabel}</span>
-                <div class="item-title">${ob.name}</div>
-                <div class="item-cat">${ob.category}</div>
+                <div class="item-title">${esc(ob.name)}</div>
+                <div class="item-cat">${esc(ob.category)}</div>
               </div>
-              <div class="item-amount" style="${isFinished ? 'text-decoration: line-through; opacity: 0.6;' : ''}">${curr}${parseFloat(ob.amount).toLocaleString('es-ES', { minimumFractionDigits: 2 })}</div>
+              <div class="item-amount" style="${isFinished ? 'text-decoration: line-through; opacity: 0.6;' : ''}">${curr}${parseFloat(ob.amount).toLocaleString('es-CO', { maximumFractionDigits: 0 })}</div>
             </div>
             ${debtInfoBadge}
             <div class="item-details-row" style="margin-top: 0.75rem;">
@@ -1478,8 +1596,9 @@ class FinanceApp {
       if (!ob) return '';
 
       const isPaid = pay.status === 'paid';
-      const statusBadge = isPaid ? 'badge-paid' : 'badge-pending';
-      const statusLabel = isPaid ? 'Pagado' : 'Pendiente';
+      const isOverdue = !isPaid && this.isPastMonth(this.state.currentMonth);
+      const statusBadge = isPaid ? 'badge-paid' : (isOverdue ? 'badge-overdue' : 'badge-pending');
+      const statusLabel = isPaid ? 'Pagado' : (isOverdue ? 'Vencido' : 'Pendiente');
 
       let paidByName = 'No especificado';
       if (pay.paidBy) {
@@ -1488,35 +1607,35 @@ class FinanceApp {
       }
 
       return `
-        <div class="item-card">
+        <div class="item-card ${isOverdue ? 'item-overdue' : ''}">
           <div>
             <div class="item-card-header">
               <div>
                 <span class="item-badge ${statusBadge}">${statusLabel}</span>
-                <div class="item-title">${ob.name}</div>
-                <div class="item-cat">${ob.category}</div>
+                <div class="item-title">${esc(ob.name)}</div>
+                <div class="item-cat">${esc(ob.category)}</div>
               </div>
-              <div class="item-amount">${curr}${parseFloat(pay.amount).toLocaleString('es-ES', { minimumFractionDigits: 2 })}</div>
+              <div class="item-amount">${curr}${parseFloat(pay.amount).toLocaleString('es-CO', { maximumFractionDigits: 0 })}</div>
             </div>
 
             <div class="item-details-row" style="margin-top: 0.75rem;">
-              <div><strong>Estado:</strong> ${statusLabel}</div>
-              ${isPaid && pay.date ? `<div><strong>Fecha de Pago:</strong> ${pay.date} ${pay.time || ''}</div>` : ''}
-              ${isPaid && pay.paidBy ? `<div><strong>Pagado Por:</strong> ${paidByName}</div>` : ''}
-              ${pay.notes ? `<div><strong>Notas:</strong> ${pay.notes}</div>` : ''}
+              ${isPaid && pay.date ? `<div><strong>Pagado el:</strong> ${this.formatDateTime(pay.date, pay.time)}</div>` : ''}
+              ${isPaid && pay.paidBy ? `<div><strong>Pagado por:</strong> ${esc(paidByName)}</div>` : ''}
+              ${pay.notes ? `<div><strong>Notas:</strong> ${esc(pay.notes)}</div>` : ''}
               ${pay.attachment ? `
                 <div style="margin-top: 0.5rem;">
                   <button class="btn btn-secondary btn-sm" onclick="app.viewReceipt('${pay.id}')">
-                    📎 Ver Comprobante (${pay.attachment.name || 'Archivo'})
+                    Ver comprobante (${esc(pay.attachment.name || 'Archivo')})
                   </button>
                 </div>
               ` : ''}
             </div>
           </div>
           <div class="item-footer-actions">
-            <button class="btn btn-primary btn-sm" onclick="app.openPaymentModal('${pay.id}')">
-              ${isPaid ? 'Modificar Pago' : 'Registrar Pago'}
-            </button>
+            ${isPaid
+              ? `<button class="btn btn-secondary btn-sm" onclick="app.openPaymentModal('${pay.id}')">Modificar pago</button>`
+              : `<button class="btn btn-secondary btn-sm" onclick="app.openPaymentModal('${pay.id}')">Detalles</button>
+                 <button class="btn btn-success btn-sm" onclick="app.quickPay('${pay.id}')">Marcar pagado</button>`}
           </div>
         </div>
       `;
@@ -1549,7 +1668,7 @@ class FinanceApp {
 
     const surplusVal = document.getElementById('metric-surplus-val');
     if (surplusVal) {
-      surplusVal.textContent = `${curr}${calcs.remaining.toLocaleString('es-ES', { minimumFractionDigits: 2 })}`;
+      surplusVal.textContent = `${curr}${calcs.remaining.toLocaleString('es-CO', { maximumFractionDigits: 0 })}`;
       surplusVal.style.color = calcs.remaining >= 0 ? 'var(--success)' : 'var(--danger)';
     }
 
@@ -1697,7 +1816,7 @@ class FinanceApp {
 
     document.getElementById('ob-amount').value = pmt.toFixed(2);
     if (hint) {
-      hint.textContent = `Cuota fija calculada: ${curr}${pmt.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (Tasa mensual: ${(monthlyRate * 100).toFixed(2)}%)`;
+      hint.textContent = `Cuota fija calculada: ${curr}${pmt.toLocaleString('es-CO', { maximumFractionDigits: 0 })} (Tasa mensual: ${(monthlyRate * 100).toFixed(2)}%)`;
       hint.style.color = 'var(--primary)';
     }
   }
@@ -1958,14 +2077,14 @@ class FinanceApp {
     const kpiInterest = document.getElementById('debt-kpi-interest');
     const kpiTotalCost = document.getElementById('debt-kpi-total-cost');
 
-    if (kpiPrincipal) kpiPrincipal.textContent = `${curr}${dt.principal.toLocaleString('es-ES', { minimumFractionDigits: 2 })}`;
+    if (kpiPrincipal) kpiPrincipal.textContent = `${curr}${dt.principal.toLocaleString('es-CO', { maximumFractionDigits: 0 })}`;
     if (kpiPurpose) kpiPurpose.textContent = `Destino: ${dt.purpose || 'No especificado'}`;
     if (kpiRate) kpiRate.textContent = `${dt.rate}% ${dt.rateType || 'E.A.'}`;
     if (kpiRateMonthly) kpiRateMonthly.textContent = `Equivalente: ${(monthlyRate * 100).toFixed(2)}% M.V.`;
-    if (kpiQuota) kpiQuota.textContent = `${curr}${sim.base.originalPMT.toLocaleString('es-ES', { minimumFractionDigits: 2 })}`;
+    if (kpiQuota) kpiQuota.textContent = `${curr}${sim.base.originalPMT.toLocaleString('es-CO', { maximumFractionDigits: 0 })}`;
     if (kpiTerms) kpiTerms.textContent = `${dt.paidTerms || 0} de ${dt.term} cuotas pagadas`;
-    if (kpiInterest) kpiInterest.textContent = `${curr}${sim.base.totalInterestPaid.toLocaleString('es-ES', { minimumFractionDigits: 2 })}`;
-    if (kpiTotalCost) kpiTotalCost.textContent = `Costo total crédito: ${curr}${sim.base.totalAmountPaid.toLocaleString('es-ES', { minimumFractionDigits: 2 })}`;
+    if (kpiInterest) kpiInterest.textContent = `${curr}${sim.base.totalInterestPaid.toLocaleString('es-CO', { maximumFractionDigits: 0 })}`;
+    if (kpiTotalCost) kpiTotalCost.textContent = `Costo total crédito: ${curr}${sim.base.totalAmountPaid.toLocaleString('es-CO', { maximumFractionDigits: 0 })}`;
 
     // Actualizar Banner de Resultados del Simulador
     const simMonthsText = document.getElementById('sim-months-saved-text');
@@ -1986,7 +2105,7 @@ class FinanceApp {
     }
 
     if (simInterestSaved) {
-      simInterestSaved.textContent = `${curr}${sim.interestSaved.toLocaleString('es-ES', { minimumFractionDigits: 2 })}`;
+      simInterestSaved.textContent = `${curr}${sim.interestSaved.toLocaleString('es-CO', { maximumFractionDigits: 0 })}`;
     }
 
     if (simRoiText) {
@@ -2063,10 +2182,10 @@ class FinanceApp {
     tbody.innerHTML = activeSchedule.map(row => `
       <tr>
         <td><strong>Mes ${row.period}</strong></td>
-        <td>${curr}${row.payment.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-        <td><span style="color: var(--success); font-weight: 600;">+${curr}${row.capital.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></td>
-        <td><span style="color: var(--danger);">${curr}${row.interest.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></td>
-        <td><strong>${curr}${row.balance.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></td>
+        <td>${curr}${row.payment.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td>
+        <td><span style="color: var(--success); font-weight: 600;">+${curr}${row.capital.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</span></td>
+        <td><span style="color: var(--danger);">${curr}${row.interest.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</span></td>
+        <td><strong>${curr}${row.balance.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</strong></td>
       </tr>
     `).join('');
   }
@@ -2128,7 +2247,7 @@ class FinanceApp {
           y: {
             beginAtZero: true,
             ticks: {
-              callback: (v) => `${this.state.settings.currency}${v.toLocaleString('es-ES')}`
+              callback: (v) => `${this.state.settings.currency}${v.toLocaleString('es-CO', { maximumFractionDigits: 0 })}`
             }
           }
         }
@@ -2159,20 +2278,20 @@ class FinanceApp {
     const summaryTbody = document.getElementById('print-debt-summary-tbody');
     if (summaryTbody) {
       summaryTbody.innerHTML = `
-        <tr><td><strong>Capital Inicial:</strong></td><td>${curr}${dt.principal.toLocaleString('es-ES', { minimumFractionDigits: 2 })}</td><td><strong>Tasa de Interés:</strong></td><td>${dt.rate}% ${dt.rateType} (Tasa mes: ${(monthlyRate * 100).toFixed(2)}%)</td></tr>
-        <tr><td><strong>Plazo Original:</strong></td><td>${dt.term} meses</td><td><strong>Cuota Normal Fija:</strong></td><td>${curr}${sim.base.originalPMT.toLocaleString('es-ES', { minimumFractionDigits: 2 })}</td></tr>
-        <tr><td><strong>Intereses Normales Totales:</strong></td><td>${curr}${sim.base.totalInterestPaid.toLocaleString('es-ES', { minimumFractionDigits: 2 })}</td><td><strong>Costo Total Crédito:</strong></td><td>${curr}${sim.base.totalAmountPaid.toLocaleString('es-ES', { minimumFractionDigits: 2 })}</td></tr>
+        <tr><td><strong>Capital Inicial:</strong></td><td>${curr}${dt.principal.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td><td><strong>Tasa de Interés:</strong></td><td>${dt.rate}% ${dt.rateType} (Tasa mes: ${(monthlyRate * 100).toFixed(2)}%)</td></tr>
+        <tr><td><strong>Plazo Original:</strong></td><td>${dt.term} meses</td><td><strong>Cuota Normal Fija:</strong></td><td>${curr}${sim.base.originalPMT.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td></tr>
+        <tr><td><strong>Intereses Normales Totales:</strong></td><td>${curr}${sim.base.totalInterestPaid.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td><td><strong>Costo Total Crédito:</strong></td><td>${curr}${sim.base.totalAmountPaid.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td></tr>
       `;
     }
 
     const stratBox = document.getElementById('print-debt-strategy-box');
     if (stratBox) {
       stratBox.innerHTML = `
-        <h4>⚡ Plan de Pago Acelerado con Abono Extra de ${curr}${this.activeDebtSimulatorValue.toLocaleString('es-ES', { minimumFractionDigits: 2 })} / mes:</h4>
+        <h4>⚡ Plan de Pago Acelerado con Abono Extra de ${curr}${this.activeDebtSimulatorValue.toLocaleString('es-CO', { maximumFractionDigits: 0 })} / mes:</h4>
         <ul>
           <li><strong>Tiempo de Pago Reducido:</strong> Termina en <strong>${sim.accelerated.totalPeriods} meses</strong> en lugar de ${sim.base.totalPeriods} meses (Ahorro de ${sim.monthsSaved} meses).</li>
-          <li><strong>Ahorro Total en Intereses:</strong> <strong>${curr}${sim.interestSaved.toLocaleString('es-ES', { minimumFractionDigits: 2 })}</strong> que no se le pagarán a la entidad financiera.</li>
-          <li><strong>Nuevo Desembolso Total:</strong> ${curr}${sim.accelerated.totalAmountPaid.toLocaleString('es-ES', { minimumFractionDigits: 2 })} en lugar de ${curr}${sim.base.totalAmountPaid.toLocaleString('es-ES', { minimumFractionDigits: 2 })}.</li>
+          <li><strong>Ahorro Total en Intereses:</strong> <strong>${curr}${sim.interestSaved.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</strong> que no se le pagarán a la entidad financiera.</li>
+          <li><strong>Nuevo Desembolso Total:</strong> ${curr}${sim.accelerated.totalAmountPaid.toLocaleString('es-CO', { maximumFractionDigits: 0 })} en lugar de ${curr}${sim.base.totalAmountPaid.toLocaleString('es-CO', { maximumFractionDigits: 0 })}.</li>
         </ul>
       `;
     }
@@ -2182,10 +2301,10 @@ class FinanceApp {
       schedTbody.innerHTML = sim.accelerated.schedule.map(row => `
         <tr>
           <td>Mes ${row.period}</td>
-          <td>${curr}${row.payment.toLocaleString('es-ES', { minimumFractionDigits: 2 })}</td>
-          <td>${curr}${row.capital.toLocaleString('es-ES', { minimumFractionDigits: 2 })}</td>
-          <td>${curr}${row.interest.toLocaleString('es-ES', { minimumFractionDigits: 2 })}</td>
-          <td>${curr}${row.balance.toLocaleString('es-ES', { minimumFractionDigits: 2 })}</td>
+          <td>${curr}${row.payment.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td>
+          <td>${curr}${row.capital.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td>
+          <td>${curr}${row.interest.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td>
+          <td>${curr}${row.balance.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td>
         </tr>
       `).join('');
     }
@@ -2216,7 +2335,8 @@ class FinanceApp {
     document.getElementById('pay-status').value = pay.status || 'paid';
     
     const today = new Date();
-    const defaultDate = today.toISOString().split('T')[0];
+    // Fecha LOCAL (toISOString usa UTC y en Colombia, después de las 7 p. m., da el día siguiente)
+    const defaultDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
     const defaultTime = today.toTimeString().split(' ')[0].substring(0, 5);
 
     document.getElementById('pay-date').value = pay.date || defaultDate;
@@ -2263,7 +2383,7 @@ class FinanceApp {
 
     container.innerHTML = `
       <div class="attachment-preview-item">
-        <span>📄 ${this.tempAttachment.name}</span>
+        <span>${esc(this.tempAttachment.name)}</span>
         <button type="button" class="btn btn-danger btn-sm" onclick="app.removeAttachment()">Quitar</button>
       </div>
     `;
@@ -2330,7 +2450,7 @@ class FinanceApp {
     this.render();
   }
 
-  viewReceipt(paymentId) {
+  async viewReceipt(paymentId) {
     const monthPayments = this.state.payments[this.state.currentMonth] || [];
     const pay = monthPayments.find(p => p.id === paymentId);
     if (!pay || !pay.attachment) return;
@@ -2340,16 +2460,44 @@ class FinanceApp {
     const dlBtn = document.getElementById('receipt-download-btn');
     const att = pay.attachment;
 
-    if (att.type.startsWith('image/')) {
-      container.innerHTML = `<img src="${att.data}" alt="Comprobante de Pago">`;
-    } else if (att.type === 'application/pdf') {
-      container.innerHTML = `<iframe src="${att.data}"></iframe>`;
+    let dataUrl = att.data || null;
+    if (!dataUrl && att.driveId) {
+      container.innerHTML = `<p style="color: white;">Descargando comprobante desde la nube...</p>`;
+      modal.classList.add('active');
+      try {
+        if (!window.FamiCloud || !window.FamiCloud.isConfigured()) {
+          throw new Error('Este comprobante está en la nube y este dispositivo no tiene la sincronización configurada.');
+        }
+        dataUrl = await window.FamiCloud.getAttachmentDataUrl(att);
+      } catch (err) {
+        console.error('Error al descargar comprobante:', err);
+        container.innerHTML = '';
+        const msg = document.createElement('p');
+        msg.style.color = 'white';
+        msg.textContent = 'No se pudo descargar el comprobante: ' + err.message;
+        container.appendChild(msg);
+        return;
+      }
+    }
+    if (!dataUrl) return;
+
+    const type = att.type || '';
+    container.innerHTML = '';
+    if (type.startsWith('image/')) {
+      const img = document.createElement('img');
+      img.src = dataUrl;
+      img.alt = 'Comprobante de Pago';
+      container.appendChild(img);
+    } else if (type === 'application/pdf') {
+      const frame = document.createElement('iframe');
+      frame.src = dataUrl;
+      container.appendChild(frame);
     } else {
       container.innerHTML = `<p style="color: white;">Vista previa no disponible para este formato.</p>`;
     }
 
     if (dlBtn) {
-      dlBtn.href = att.data;
+      dlBtn.href = dataUrl;
       dlBtn.download = att.name || 'comprobante';
     }
 
@@ -2375,31 +2523,31 @@ class FinanceApp {
     summaryTbody.innerHTML = `
       <tr>
         <td><strong>Ingresos Totales del Hogar</strong></td>
-        <td><strong>${curr}${calcs.totalIncome.toLocaleString('es-ES', { minimumFractionDigits: 2 })}</strong></td>
+        <td><strong>${curr}${calcs.totalIncome.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</strong></td>
         <td>100.0%</td>
         <td><span style="color: green;">Cobrado / Proyectado</span></td>
       </tr>
       <tr>
         <td>Gastos Habituales y Necesidades</td>
-        <td>${curr}${calcs.totalExpenses.toLocaleString('es-ES', { minimumFractionDigits: 2 })}</td>
+        <td>${curr}${calcs.totalExpenses.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td>
         <td>${calcs.totalIncome > 0 ? ((calcs.totalExpenses / calcs.totalIncome) * 100).toFixed(1) : 0}%</td>
         <td>Presupuestado</td>
       </tr>
       <tr>
         <td>Pago de Deudas y Créditos</td>
-        <td>${curr}${calcs.totalDebts.toLocaleString('es-ES', { minimumFractionDigits: 2 })}</td>
+        <td>${curr}${calcs.totalDebts.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td>
         <td>${calcs.dtiRatio.toFixed(1)}%</td>
         <td>${calcs.dtiRatio > 30 ? 'Requiere Atención' : 'Adecuado'}</td>
       </tr>
       <tr>
         <td>Metas de Ahorro e Inversión</td>
-        <td>${curr}${calcs.totalSavings.toLocaleString('es-ES', { minimumFractionDigits: 2 })}</td>
+        <td>${curr}${calcs.totalSavings.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td>
         <td>${calcs.savingsRatio.toFixed(1)}%</td>
         <td>${calcs.savingsRatio >= 15 ? 'Excelente' : 'Por Mejorar'}</td>
       </tr>
       <tr style="background-color: #f8fafc; font-weight: bold;">
         <td>Superávit / Margen Libre Restante</td>
-        <td style="color: ${calcs.remaining >= 0 ? 'green' : 'red'};">${curr}${calcs.remaining.toLocaleString('es-ES', { minimumFractionDigits: 2 })}</td>
+        <td style="color: ${calcs.remaining >= 0 ? 'green' : 'red'};">${curr}${calcs.remaining.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td>
         <td>${calcs.totalIncome > 0 ? ((calcs.remaining / calcs.totalIncome) * 100).toFixed(1) : 0}%</td>
         <td>${calcs.statusText}</td>
       </tr>
@@ -2411,8 +2559,8 @@ class FinanceApp {
       const share = this.getPersonSharePercentage(p.id);
       return `
         <tr>
-          <td>${p.name}</td>
-          <td>${curr}${parseFloat(p.income).toLocaleString('es-ES', { minimumFractionDigits: 2 })}</td>
+          <td>${esc(p.name)}</td>
+          <td>${curr}${parseFloat(p.income).toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td>
           <td>${share.toFixed(1)}%</td>
         </tr>
       `;
@@ -2433,10 +2581,10 @@ class FinanceApp {
 
       return `
         <tr>
-          <td>${ob.name}</td>
-          <td>${ob.category}</td>
+          <td>${esc(ob.name)}</td>
+          <td>${esc(ob.category)}</td>
           <td>${typeLabel}</td>
-          <td>${curr}${parseFloat(ob.amount).toLocaleString('es-ES', { minimumFractionDigits: 2 })}</td>
+          <td>${curr}${parseFloat(ob.amount).toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td>
           <td>${respName}</td>
           <td style="font-weight: bold; color: ${isPaid ? 'green' : '#d97706'};">
             ${isPaid ? `Pagado (${pay.date || 'Sin fecha'})` : 'Pendiente'}
@@ -2694,8 +2842,8 @@ class FinanceApp {
   formatMonthDisplay(monthStr) {
     if (!monthStr) return '';
     const [year, month] = monthStr.split('-');
-    const date = new Date(year, month - 1, 1);
-    return date.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+    const meses = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+    return `${meses[Number(month) - 1] || ''} ${year}`;
   }
 
   // Gráficos Chart.js
@@ -2723,17 +2871,22 @@ class FinanceApp {
 
     const calcs = this.calculateFinancialHealth();
 
+    const distValues = [
+      calcs.totalExpenses,
+      calcs.totalDebts,
+      calcs.totalSavings,
+      Math.max(0, calcs.remaining)
+    ];
+    const distTotal = distValues.reduce((a, b) => a + b, 0) || 1;
+    const distLabels = ['Gastos fijos', 'Deudas', 'Ahorro / metas', 'Margen libre']
+      .map((l, i) => `${l}: ${this.formatMoney(distValues[i])} (${Math.round((distValues[i] / distTotal) * 100)}%)`);
+
     this.charts['dashDist'] = new Chart(ctx, {
       type: 'doughnut',
       data: {
-        labels: ['Gastos Fijos', 'Deudas', 'Ahorro / Metas', 'Margen Libre'],
+        labels: distLabels,
         datasets: [{
-          data: [
-            calcs.totalExpenses,
-            calcs.totalDebts,
-            calcs.totalSavings,
-            Math.max(0, calcs.remaining)
-          ],
+          data: distValues,
           backgroundColor: ['#ef4444', '#f59e0b', '#4f46e5', '#10b981'],
           borderWidth: 0
         }]
@@ -2908,7 +3061,7 @@ class FinanceApp {
     if (targetSelect) {
       let optionsHtml = '<option value="shared">👨‍👩‍👧 En Conjunto (Familiar - Aporte Proporcional)</option>';
       this.state.people.forEach(p => {
-        optionsHtml += `<option value="${p.id}">👤 Individual - ${p.name}</option>`;
+        optionsHtml += `<option value="${p.id}">👤 Individual - ${esc(p.name)}</option>`;
       });
       targetSelect.innerHTML = optionsHtml;
     }
@@ -3035,14 +3188,14 @@ class FinanceApp {
         trHead.innerHTML = `
           <th style="padding:0.4rem 0.6rem; text-align:left;">Mes</th>
           <th style="padding:0.4rem 0.6rem; text-align:right;">Cuota Total</th>
-          ${this.state.people.map(p => `<th style="padding:0.4rem 0.6rem; text-align:right; color:${p.color};">${p.name}</th>`).join('')}
+          ${this.state.people.map(p => `<th style="padding:0.4rem 0.6rem; text-align:right; color:${p.color};">${esc(p.name)}</th>`).join('')}
           <th style="padding:0.4rem 0.6rem; text-align:right;">Acumulado</th>
         `;
       } else {
         trHead.innerHTML = `
           <th style="padding:0.4rem 0.6rem; text-align:left;">Mes</th>
           <th style="padding:0.4rem 0.6rem; text-align:right;">Cuota Meta</th>
-          <th style="padding:0.4rem 0.6rem; text-align:right; color:${targetPerson?.color || 'var(--primary)'};">Aporte Titular (${targetPerson ? targetPerson.name : 'Individual'})</th>
+          <th style="padding:0.4rem 0.6rem; text-align:right; color:${targetPerson?.color || 'var(--primary)'};">Aporte Titular (${esc(targetPerson ? targetPerson.name : 'Individual')})</th>
           <th style="padding:0.4rem 0.6rem; text-align:right;">Acumulado</th>
         `;
       }
@@ -3164,9 +3317,9 @@ class FinanceApp {
               const realSum = (p.schedule || []).reduce((s, r) => s + (r.real || 0), 0);
               const pPct = p.goal > 0 ? Math.min(100, (realSum / p.goal) * 100) : 0;
               return `
-                <button class="savings-plan-pill ${p.active ? 'active' : ''}" onclick="app.switchSavingsPlan('${p.id}')" title="${p.name}">
+                <button class="savings-plan-pill ${p.active ? 'active' : ''}" onclick="app.switchSavingsPlan('${p.id}')" title="${esc(p.name)}">
                   <span>${icon}</span>
-                  <span>${p.name}</span>
+                  <span>${esc(p.name)}</span>
                   <span class="badge-pct">${pPct.toFixed(0)}%</span>
                 </button>
               `;
@@ -3222,7 +3375,7 @@ class FinanceApp {
       targetBadge = `<span style="background:var(--primary-light); color:var(--primary); font-size:0.8rem; font-weight:600; padding:0.3rem 0.75rem; border-radius:var(--radius-full); border:1px solid rgba(79,70,229,0.3);">👨‍👩‍👧 Meta en Conjunto (Familiar)</span>`;
     } else {
       const color = targetPerson?.color || 'var(--success)';
-      targetBadge = `<span style="background:${color}18; color:${color}; font-size:0.8rem; font-weight:600; padding:0.3rem 0.75rem; border-radius:var(--radius-full); border:1px solid ${color}40;">👤 Meta Individual: ${targetPerson ? targetPerson.name : (plan.targetName || 'Individual')}</span>`;
+      targetBadge = `<span style="background:${color}18; color:${color}; font-size:0.8rem; font-weight:600; padding:0.3rem 0.75rem; border-radius:var(--radius-full); border:1px solid ${color}40;">👤 Meta Individual: ${esc(targetPerson ? targetPerson.name : (plan.targetName || 'Individual'))}</span>`;
     }
 
     // Per-person participation cards
@@ -3239,9 +3392,9 @@ class FinanceApp {
 
       participationCards = personSummaries.map(ps => `
         <div class="metric-card" style="border-left: 4px solid ${ps.color};">
-          <div class="metric-icon" style="background:${ps.color}20;"><span style="font-size:1rem;">${ps.name.charAt(0)}</span></div>
+          <div class="metric-icon" style="background:${ps.color}20;"><span style="font-size:1rem;">${esc(ps.name.charAt(0))}</span></div>
           <div class="metric-info">
-            <span class="metric-label">👤 ${ps.name} (${(ps.ratio * 100).toFixed(1)}%)</span>
+            <span class="metric-label">👤 ${esc(ps.name)} (${(ps.ratio * 100).toFixed(1)}%)</span>
             <span class="metric-value" style="font-size:0.95rem;">${this.formatMoney(ps.nextContrib)}/mes</span>
             <span style="font-size:0.78rem; color:var(--text-muted);">Acumulado plan: ${this.formatMoney(ps.totalContrib)}</span>
           </div>
@@ -3326,7 +3479,7 @@ class FinanceApp {
       tableHeaders = `
         <th style="padding:0.5rem 0.75rem;text-align:left;">Mes</th>
         <th style="padding:0.5rem 0.75rem;text-align:right;">Cuota Total</th>
-        ${this.state.people.map(p => `<th style="padding:0.5rem 0.75rem; text-align:right; color:${p.color};">${p.name}</th>`).join('')}
+        ${this.state.people.map(p => `<th style="padding:0.5rem 0.75rem; text-align:right; color:${p.color};">${esc(p.name)}</th>`).join('')}
         <th style="padding:0.5rem 0.75rem;text-align:right;">Acumulado Plan</th>
         <th style="padding:0.5rem 0.75rem;text-align:right;">Real</th>
         <th style="padding:0.5rem 0.75rem;text-align:right;">Diferencia</th>
@@ -3363,7 +3516,7 @@ class FinanceApp {
       <div style="margin-bottom:1.25rem;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.6rem;">
           <div style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap;">
-            <h3 style="margin:0; font-size:1.3rem;">${plan.name}</h3>
+            <h3 style="margin:0; font-size:1.3rem;">${esc(plan.name)}</h3>
             ${targetBadge}
           </div>
           <div style="display:flex; gap:0.5rem;">
@@ -3376,7 +3529,7 @@ class FinanceApp {
 
       ${recs.length ? `<div style="padding:0.75rem 1rem; border-radius:var(--radius-md); background:var(--info-bg); border:1px solid var(--info); color:var(--info); margin-bottom:1rem; font-size:0.875rem;">
         <strong>💡 Recomendaciones y Seguimiento:</strong>
-        <ul style="margin:0.4rem 0 0 1rem;">${recs.map(r => `<li>${r}</li>`).join('')}</ul>
+        <ul style="margin:0.4rem 0 0 1rem;">${recs.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
       </div>` : ''}
 
       <div style="overflow-x:auto;">

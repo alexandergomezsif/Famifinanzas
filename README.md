@@ -2,7 +2,7 @@
 > **Familia Gómez Rico**  
 > *Desarrollado por Alex Gómez Avendaño*
 
-Una aplicación web moderna, intuitiva y **100% offline** diseñada para la administración mensual del presupuesto, control de aportes proporcionales entre integrantes, seguimiento de pagos con comprobantes y asesoría financiera inteligente basada en reglas económicas estándar (50/30/20, DTI y tasas de ahorro).
+Una aplicación web moderna, intuitiva, **que funciona sin conexión** y con **sincronización opcional en Google Drive**, diseñada para la administración mensual del presupuesto, control de aportes proporcionales entre integrantes, seguimiento de pagos con comprobantes y asesoría financiera inteligente basada en reglas económicas estándar (50/30/20, DTI y tasas de ahorro).
 
 ---
 
@@ -17,7 +17,13 @@ finanzas_familiares/
 │   └── style.css            # Estilos UI, Modo Oscuro/Claro y formato de impresión (@media print)
 │
 ├── js/
-│   └── app.js               # Lógica de la SPA, Asesor Inteligente, LocalStorage y Gráficos
+│   ├── app.js               # Lógica de la SPA, Asesor Inteligente, LocalStorage y Gráficos
+│   └── cloud-sync.js        # Sincronización automática con Google Drive (Apps Script)
+│
+├── google-apps-script/
+│   ├── Code.gs              # Backend: estado versionado, comprobantes, hoja de consulta y bitácora
+│   ├── appsscript.json      # Manifiesto (zona horaria America/Bogota, aplicación web)
+│   └── INSTALACION.md       # Paso a paso para publicar el backend y conectar dispositivos
 │
 ├── abrir_aplicacion.bat     # Lanzador de acceso directo para Windows
 └── README.md                # Documentación del proyecto
@@ -27,9 +33,9 @@ finanzas_familiares/
 
 ## ✨ Características Principales
 
-1. **🔒 100% Offline y Seguro:**
-   - No requiere servidores, internet ni base de datos externa.
-   - Todos los datos residen en el navegador local (`LocalStorage`).
+1. **🔒 Funciona sin conexión + nube opcional:**
+   - Sin configurar la nube, todos los datos residen en el navegador local (`LocalStorage`).
+   - Con la nube configurada (ver `google-apps-script/INSTALACION.md`), cada cambio —integrantes, obligaciones, pagos, metas de ahorro y comprobantes— se sube automáticamente a Google Drive, con historial de versiones y bitácora en Google Sheets. Varios dispositivos comparten los mismos datos.
    - Se removieron opciones peligrosas de reseteo para garantizar la persistencia de datos.
 
 2. **💾 Botón de Respaldo JSON Siempre Visible:**

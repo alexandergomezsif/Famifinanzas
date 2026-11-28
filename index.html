@@ -17,7 +17,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Famifinanzas">
   <meta name="theme-color" content="#4f46e5">
-  <link rel="stylesheet" href="css/style.css?v=3.5.0">
+  <link rel="stylesheet" href="css/style.css?v=3.7.0">
   <!-- Chart.js para visualizaciones gráficas interactivas -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
@@ -28,25 +28,25 @@
        ========================================== -->
   <header class="top-bar">
     <div class="top-bar-brand">
-      <div class="logo-icon" style="background:none; padding:0; width:44px; height:44px;">
-        <img src="logofamiliaicono.png" alt="Logo Familia G\u00f3mez Rico" style="width:44px; height:44px; object-fit:contain; border-radius:6px;">
+      <div class="logo-icon logo-icon-img">
+        <img src="logofamiliaicono.png" alt="Logo FAMIFINANZAS" class="brand-logo">
       </div>
       <div class="brand-titles">
         <h1 class="app-main-title">FAMIFINANZAS</h1>
         <h2 class="app-family-subtitle" id="app-family-name-display">Familia Gómez Rico</h2>
-        <span class="app-dev-signature">Desarrollado por Alex Gómez Avendaño</span>
       </div>
     </div>
 
     <div class="top-bar-actions">
-      <!-- Botón de Guardar Respaldo siempre visible -->
-      <button class="topbar-save-btn" onclick="app.openBackupModal()" title="Guardar y Gestionar Respaldos JSON">
+      <!-- Guardar: con nube configurada sube de inmediato; sin nube abre los respaldos JSON. El color indica el estado de la nube. -->
+      <button type="button" id="topbar-save-btn" class="topbar-save-btn cloud-off" onclick="app.handleSaveClick()" title="Guardar" aria-label="Guardar">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
           <polyline points="17 21 17 13 7 13 7 21"></polyline>
           <polyline points="7 3 7 8 15 8"></polyline>
         </svg>
-        <span>Guardar</span>
+        <span class="save-label">Guardar</span>
+        <span class="save-dot" aria-hidden="true"></span>
       </button>
 
       <span class="month-pill-badge" id="current-month-display">Cargando...</span>
@@ -119,14 +119,30 @@
           </div>
         </div>
 
-        <div class="metrics-grid">
+        <div class="dash-hero">
+          <div class="dash-hero-main">
+            <span class="metric-label" title="Ingresos menos obligaciones del mes">Disponible del mes</span>
+            <span class="dash-hero-value" id="dash-remaining">$0</span>
+            <div class="dash-progress" role="progressbar" aria-label="Avance de pagos del mes">
+              <div class="dash-progress-bar" id="dash-paid-bar"></div>
+            </div>
+            <span class="dash-progress-text" id="dash-paid-text"></span>
+          </div>
+          <div class="dash-hero-health">
+            <span class="metric-label">Estado de salud financiera</span>
+            <span class="status-pill" id="dash-status-pill">Calculando...</span>
+            <span class="status-desc" id="dash-status-desc"></span>
+          </div>
+        </div>
+
+        <div class="metrics-grid metrics-grid-4">
           <div class="metric-card card-income">
             <div class="metric-icon">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline><polyline points="17 6 23 6 23 12"></polyline></svg>
             </div>
             <div class="metric-info">
               <span class="metric-label">Ingresos Totales</span>
-              <span class="metric-value" id="dash-income">$0.00</span>
+              <span class="metric-value" id="dash-income">$0</span>
             </div>
           </div>
 
@@ -137,16 +153,6 @@
             <div class="metric-info">
               <span class="metric-label">Gastos Totales</span>
               <span class="metric-value" id="dash-expenses">$0.00</span>
-            </div>
-          </div>
-
-          <div class="metric-card card-remaining">
-            <div class="metric-icon">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"></path><line x1="12" y1="6" x2="12" y2="18"></line></svg>
-            </div>
-            <div class="metric-info">
-              <span class="metric-label">Monto Restante</span>
-              <span class="metric-value" id="dash-remaining">$0.00</span>
             </div>
           </div>
 
@@ -167,16 +173,6 @@
             <div class="metric-info">
               <span class="metric-label">Pago de Deudas</span>
               <span class="metric-value" id="dash-debts">$0.00</span>
-            </div>
-          </div>
-
-          <div class="metric-card">
-            <div class="metric-info full-width">
-              <span class="metric-label">Estado de Salud Financiera</span>
-              <div class="status-badge-container">
-                <span class="status-pill" id="dash-status-pill">Calculando...</span>
-                <span class="status-desc" id="dash-status-desc"></span>
-              </div>
             </div>
           </div>
         </div>
@@ -292,9 +288,12 @@
             <p class="view-desc">Registre los pagos realizados, fechas, quién pagó y comprobantes.</p>
           </div>
           <div class="month-selector">
-            <button class="btn btn-secondary btn-sm" onclick="app.changeMonth(-1)">◀ Anterior</button>
-            <input type="month" id="payments-month-input" class="form-input month-picker-input">
-            <button class="btn btn-secondary btn-sm" onclick="app.changeMonth(1)">Siguiente ▶</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="app.changeMonth(-1)" aria-label="Mes anterior">◀<span class="hide-mobile"> Anterior</span></button>
+            <label class="month-picker-wrap" title="Elegir mes">
+              <span id="payments-month-label" class="month-picker-label"></span>
+              <input type="month" id="payments-month-input" class="month-picker-overlay" aria-label="Elegir mes" onclick="try { this.showPicker(); } catch (e) {}">
+            </label>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="app.changeMonth(1)" aria-label="Mes siguiente"><span class="hide-mobile">Siguiente </span>▶</button>
           </div>
         </div>
 
@@ -465,6 +464,38 @@
             </form>
           </div>
 
+          <div class="content-card" id="cloud-settings-card">
+            <div class="card-header">
+              <h3>Sincronización en la Nube (Google Drive)</h3>
+            </div>
+            <p class="card-text" style="margin-bottom: 1rem;">
+              Guarda automáticamente en Google Drive cada cambio: integrantes, obligaciones, pagos, metas de ahorro y comprobantes adjuntos.
+              Los datos siguen guardándose primero en este dispositivo; si no hay internet, se suben al recuperar la conexión.
+              Instrucciones de instalación: <code>google-apps-script/INSTALACION.md</code>.
+            </p>
+            <form id="form-cloud-settings" onsubmit="FamiCloud.handleConnectForm(event)" autocomplete="off">
+              <div class="form-group">
+                <label for="cloud-url">URL de la aplicación web de Apps Script (termina en /exec):</label>
+                <input type="url" id="cloud-url" class="form-input" placeholder="https://script.google.com/macros/s/.../exec" required>
+              </div>
+              <div class="form-group">
+                <label for="cloud-token">Clave de acceso (la muestra configurarFamifinanzas en Apps Script):</label>
+                <input type="password" id="cloud-token" class="form-input" placeholder="Clave de acceso" required>
+              </div>
+              <div class="form-group">
+                <label for="cloud-author">¿Quién usa este dispositivo? (queda registrado en la bitácora):</label>
+                <input type="text" id="cloud-author" class="form-input" list="cloud-author-options" placeholder="Ej: Alex" required>
+                <datalist id="cloud-author-options"></datalist>
+              </div>
+              <div class="settings-action-row">
+                <button type="submit" id="cloud-connect-btn" class="btn btn-primary">Conectar y probar</button>
+                <button type="button" id="cloud-sync-now-btn" class="btn btn-secondary" onclick="FamiCloud.sync()" disabled>Sincronizar ahora</button>
+                <button type="button" id="cloud-disconnect-btn" class="btn btn-secondary" onclick="FamiCloud.disconnect()" disabled>Desconectar este dispositivo</button>
+              </div>
+            </form>
+            <p id="cloud-status-detail" class="cloud-status-detail"></p>
+          </div>
+
           <div class="content-card">
             <div class="card-header">
               <h3>Copia de Seguridad y Restauración (100% Offline)</h3>
@@ -502,6 +533,7 @@
             </div>
           </div>
         </div>
+        <p class="app-dev-signature settings-signature">FAMIFINANZAS · Desarrollado por Alex Gómez Avendaño</p>
       </section>
 
       <!-- 6. AHORRO -->
@@ -533,7 +565,7 @@
   </div>
 
   <!-- BOTÓN FLOTANTE DE ACCIÓN RÁPIDA (FAB) -->
-  <button class="fab" onclick="app.handleFabClick()" title="Agregar nuevo registro">
+  <button type="button" class="fab" onclick="app.handleFabClick()" title="Agregar obligación" aria-label="Agregar obligación">
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
   </button>
 
@@ -578,7 +610,7 @@
     <div class="modal-card modal-lg">
       <div class="modal-header">
         <h3 id="sp-modal-title">🎯 Establecer Meta de Ahorro</h3>
-        <button class="icon-btn modal-close" onclick="app.closeModal('modal-savings-plan')">&times;</button>
+        <button class="icon-btn modal-close" aria-label="Cerrar" onclick="app.closeModal('modal-savings-plan')">&times;</button>
       </div>
       <form id="form-savings-plan" onsubmit="app.saveSavingsPlan(event)">
         <input type="hidden" id="sp-plan-id">
@@ -658,7 +690,7 @@
     <div class="modal-card">
       <div class="modal-header">
         <h3>✅ Registrar Ahorro Real del Mes</h3>
-        <button class="icon-btn modal-close" onclick="app.closeModal('modal-register-saving')">&times;</button>
+        <button class="icon-btn modal-close" aria-label="Cerrar" onclick="app.closeModal('modal-register-saving')">&times;</button>
       </div>
       <div style="padding: 1rem 1.5rem;">
         <p id="rsg-planned-display" style="font-size:0.9rem; color: var(--text-muted); margin-bottom:1rem;"></p>
@@ -685,7 +717,7 @@
     <div class="modal-card">
       <div class="modal-header">
         <h3 id="modal-person-title">Agregar Integrante</h3>
-        <button class="icon-btn modal-close" onclick="app.closeModal('modal-person')">&times;</button>
+        <button class="icon-btn modal-close" aria-label="Cerrar" onclick="app.closeModal('modal-person')">&times;</button>
       </div>
       <form id="form-person" onsubmit="app.savePerson(event)">
         <input type="hidden" id="person-id">
@@ -717,7 +749,7 @@
     <div class="modal-card modal-lg">
       <div class="modal-header">
         <h3 id="modal-obligation-title">Agregar Obligación</h3>
-        <button class="icon-btn modal-close" onclick="app.closeModal('modal-obligation')">&times;</button>
+        <button class="icon-btn modal-close" aria-label="Cerrar" onclick="app.closeModal('modal-obligation')">&times;</button>
       </div>
       <form id="form-obligation" onsubmit="app.saveObligation(event)">
         <input type="hidden" id="ob-id">
@@ -888,7 +920,7 @@
     <div class="modal-card modal-lg">
       <div class="modal-header">
         <h3>Registrar / Modificar Pago</h3>
-        <button class="icon-btn modal-close" onclick="app.closeModal('modal-payment')">&times;</button>
+        <button class="icon-btn modal-close" aria-label="Cerrar" onclick="app.closeModal('modal-payment')">&times;</button>
       </div>
       <form id="form-payment" onsubmit="app.savePayment(event)">
         <input type="hidden" id="pay-id">
@@ -952,7 +984,7 @@
     <div class="modal-card modal-lg">
       <div class="modal-header">
         <h3 id="receipt-modal-title">Comprobante de Pago</h3>
-        <button class="icon-btn modal-close" onclick="app.closeModal('modal-receipt-view')">&times;</button>
+        <button class="icon-btn modal-close" aria-label="Cerrar" onclick="app.closeModal('modal-receipt-view')">&times;</button>
       </div>
       <div id="receipt-viewer-content" class="receipt-viewer-body">
         <!-- Imagen o iframe -->
@@ -979,7 +1011,7 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
             <span>Imprimir Informe</span>
           </button>
-          <button class="icon-btn modal-close" onclick="app.closeModal('modal-debt-analysis')">&times;</button>
+          <button class="icon-btn modal-close" aria-label="Cerrar" onclick="app.closeModal('modal-debt-analysis')">&times;</button>
         </div>
       </div>
 
@@ -1114,10 +1146,15 @@
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
           <h3 style="margin: 0;">Centro de Respaldos JSON (100% Offline)</h3>
         </div>
-        <button class="icon-btn modal-close" onclick="app.closeModal('modal-backup')">&times;</button>
+        <button class="icon-btn modal-close" aria-label="Cerrar" onclick="app.closeModal('modal-backup')">&times;</button>
       </div>
 
       <div class="backup-modal-body">
+        <p class="backup-cloud-hint">
+          Para no depender de este archivo, active la <strong>Sincronización en la Nube</strong> en Configuración:
+          después de activarla, el botón Guardar sube todo a Google Drive y los datos se recuperan en cualquier dispositivo.
+          <button type="button" class="btn btn-primary btn-sm" onclick="app.closeModal('modal-backup'); app.switchTab('settings'); if (window.FamiCloud) FamiCloud.fillSettingsForm(); document.getElementById('cloud-settings-card').scrollIntoView({behavior: 'smooth'});">Configurar la nube</button>
+        </p>
         <!-- 1. Guardar y Exportar -->
         <div class="backup-card-group">
           <h4>
@@ -1320,7 +1357,8 @@
     </div>
   </div>
 
-  <script src="js/app.js?v=3.5.0"></script>
+  <script src="js/app.js?v=3.7.0"></script>
+  <script src="js/cloud-sync.js?v=3.7.0"></script>
   <script>
     // Registro del Service Worker para habilitar la instalación como PWA
     if ('serviceWorker' in navigator) {
