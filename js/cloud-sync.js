@@ -97,10 +97,28 @@
     return r === undefined ? l : r;
   }
 
+  /**
+   * Compatibilidad con dispositivos que aún tienen una versión anterior (antes de 3.12):
+   * esas versiones no conocen los gastos variables, los ingresos extra ni el historial de ingresos
+   * y los omiten al guardar. Un dato AUSENTE se interpreta como "sin cambios" (no como borrado).
+   */
+  function fillLegacyGaps(base, side) {
+    if (!side || typeof side !== 'object') return side;
+    const out = Object.assign({}, side);
+    ['expenses', 'extraIncome'].forEach(k => { if (out[k] === undefined && base[k] !== undefined) out[k] = base[k]; });
+    if (Array.isArray(out.people) && Array.isArray(base.people)) {
+      const bp = {};
+      base.people.forEach(p => { if (p && p.id) bp[p.id] = p; });
+      out.people = out.people.map(p => (p && p.incomeHistory === undefined && bp[p.id] && bp[p.id].incomeHistory !== undefined
+        ? Object.assign({}, p, { incomeHistory: bp[p.id].incomeHistory }) : p));
+    }
+    return out;
+  }
+
   function mergeStates(base, local, remote) {
     base = base || {};
-    local = local || {};
-    remote = remote || {};
+    local = fillLegacyGaps(base, local || {});
+    remote = fillLegacyGaps(base, remote || {});
     const conflicts = [];
     const out = {};
     const obLabel = o => (o && o.name) || (o && o.id) || '';
@@ -131,8 +149,22 @@
     });
     out.payments = payments;
 
+    // Gastos variables e ingresos extra: por mes y por registro (igual que los pagos)
+    const exLabel = x => (x && (x.description || x.id)) || '';
+    [['expenses', 'Gasto'], ['extraIncome', 'Ingreso extra']].forEach(([key, label]) => {
+      const b = base[key] || {}, l = local[key] || {}, r = remote[key] || {};
+      const ms = new Set([...Object.keys(b), ...Object.keys(l), ...Object.keys(r)]);
+      const merged = {};
+      [...ms].sort().forEach(m => {
+        if (l[m] === undefined && r[m] === undefined) return;
+        const list = mergeList(b[m], l[m], r[m], exLabel, conflicts, label + ' ' + m);
+        if (list.length) merged[m] = list;
+      });
+      out[key] = merged;
+    });
+
     // Cualquier otra clave de primer nivel
-    const handled = new Set(['settings', 'people', 'obligations', 'savingsPlans', 'payments']);
+    const handled = new Set(['settings', 'people', 'obligations', 'savingsPlans', 'payments', 'expenses', 'extraIncome']);
     const others = new Set([...Object.keys(base), ...Object.keys(local), ...Object.keys(remote)]);
     others.forEach(k => {
       if (handled.has(k)) return;
@@ -529,7 +561,9 @@
         notes: 'notas', name: 'nombre', income: 'ingreso', color: 'color', category: 'categoría', type: 'tipo',
         responsible: 'responsable', debtDetails: 'datos de la deuda', finishedDate: 'fecha de finalización',
         finishedNotes: 'notas de finalización', paymentTiming: 'ciclo de cobro', schedule: 'cronograma', goal: 'meta',
-        active: 'activa', householdName: 'nombre del hogar', currency: 'moneda'
+        active: 'activa', householdName: 'nombre del hogar', currency: 'moneda', startMonth: 'mes de inicio',
+        dueDay: 'día de pago', linkedPlanId: 'meta vinculada', incomeHistory: 'historial de ingreso', needsCategories: 'categorías de necesidad',
+        description: 'descripción', shared: 'compartido', personId: 'integrante', amountEdited: 'monto ajustado'
       };
       return String(text || '').replace(/campos: (.+)$/, (m, lista) => 'cambió: ' + lista.split(', ').map(c => nombres[c] || c).join(', '));
     }
@@ -642,10 +676,11 @@
           return;
         }
         if (res.version > 0 && res.state) {
-          const useCloud = confirm(
+          const useCloud = true === await this.app.confirmDialog(
             'La nube ya tiene datos de FAMIFINANZAS (versión ' + res.version + ', actualizada por ' + (res.updatedBy || 'otro dispositivo') + ').\n\n' +
-            'Aceptar: usar los datos de la nube en este dispositivo (recomendado si es un dispositivo nuevo). Antes se descargará un respaldo JSON de lo que hay aquí.\n\n' +
-            'Cancelar: combinar los datos de este dispositivo con los de la nube.'
+            'Usar datos de la nube: se cargan los datos de la nube en este dispositivo (recomendado si es un dispositivo nuevo). Antes se descargará un respaldo JSON de lo que hay aquí.\n\n' +
+            'Combinar: unir los datos de este dispositivo con los de la nube.',
+            { title: 'La nube ya tiene datos', confirmText: 'Usar datos de la nube', cancelText: 'Combinar' }
           );
           if (useCloud) {
             try { this.app.exportBackup(); } catch (e) { console.error(e); }
@@ -734,9 +769,9 @@
         log.unshift({ at: new Date().toISOString(), conflicts });
         this.saveJSON('famifinanzas_cloud_conflicts_v1', log.slice(0, 20));
       } catch (e) { console.error(e); }
-      alert('Otro dispositivo modificó al mismo tiempo estos registros. Se conservó la versión guardada en la nube:\n\n' +
+      this.app.alertDialog('Otro dispositivo modificó al mismo tiempo estos registros. Se conservó la versión guardada en la nube:\n\n' +
         lines.join('\n') + (conflicts.length > 8 ? '\n• ... y ' + (conflicts.length - 8) + ' más' : '') +
-        '\n\nRevíselos y corrija si es necesario.');
+        '\n\nRevíselos y corrija si es necesario.', 'Cambios simultáneos');
     }
 
     // ---------- comprobantes ----------
@@ -834,8 +869,8 @@
       this.start();
     }
 
-    disconnect() {
-      if (!confirm('¿Desconectar este dispositivo de la nube?\n\nLos datos quedan en este dispositivo y en la nube; solo se detiene la sincronización.')) return;
+    async disconnect() {
+      if (!(await this.app.confirmDialog('¿Cerrar sesión en este dispositivo?\n\nLos datos quedan en este dispositivo y en la nube; solo se detiene la sincronización.', { title: 'Cerrar sesión', confirmText: 'Cerrar sesión' }))) return;
       clearInterval(this.poller);
       this.poller = null;
       localStorage.removeItem(CFG_KEY);
@@ -921,7 +956,7 @@
         );
       } catch (err) {
         this.setStatus(this.isConfigured() ? 'error' : 'off', err.message);
-        alert('No se pudo conectar: ' + err.message);
+        this.app.alertDialog('No se pudo conectar: ' + err.message);
       } finally {
         if (btn) btn.disabled = false;
       }
@@ -929,7 +964,7 @@
   }
 
   // Exportar utilidades para pruebas
-  window.FamiCloudUtils = { stableStringify, mergeStates, toSynced };
+  window.FamiCloudUtils = { stableStringify, mergeStates, toSynced, fillLegacyGaps };
 
   if (window.app && typeof window.app.normalizeAndMigrateState === 'function') {
     const cloud = new CloudSync(window.app);

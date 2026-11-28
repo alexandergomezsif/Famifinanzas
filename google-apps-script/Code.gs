@@ -201,6 +201,7 @@ function accionPush_(props, req) {
     }
 
     var anterior = leerEstado_(props);
+    conservarDatosNuevos_(anterior, req.state);
     var nuevaVersion = version + 1;
     var autor = texto_(req.author, 80) || 'Sin nombre';
     var dispositivo = texto_(req.device, 120);
@@ -716,8 +717,29 @@ function leerEstado_(props) {
   return JSON.parse(contenido);
 }
 
+/**
+ * Un dispositivo con una versión anterior de la app (antes de 3.12) no conoce los gastos variables,
+ * los ingresos extra ni el historial de ingresos y los omite al guardar. Si faltan en lo recibido,
+ * se conservan los que ya estaban guardados (ausente = sin cambios; las versiones nuevas siempre los envían).
+ */
+function conservarDatosNuevos_(anterior, nuevo) {
+  if (!anterior || !nuevo) return;
+  ['expenses', 'extraIncome'].forEach(function (k) {
+    if (nuevo[k] === undefined && anterior[k] !== undefined) nuevo[k] = anterior[k];
+  });
+  if (Array.isArray(nuevo.people) && Array.isArray(anterior.people)) {
+    var previos = {};
+    anterior.people.forEach(function (p) { if (p && p.id) previos[p.id] = p; });
+    nuevo.people.forEach(function (p) {
+      if (p && p.incomeHistory === undefined && previos[p.id] && previos[p.id].incomeHistory !== undefined) p.incomeHistory = previos[p.id].incomeHistory;
+    });
+  }
+}
+
 function validarEstado_(st) {
   if (st.people && !Array.isArray(st.people)) throw new Error('people debe ser una lista.');
+  if (st.expenses && typeof st.expenses !== 'object') throw new Error('expenses debe ser un objeto por mes.');
+  if (st.extraIncome && typeof st.extraIncome !== 'object') throw new Error('extraIncome debe ser un objeto por mes.');
   if (st.obligations && !Array.isArray(st.obligations)) throw new Error('obligations debe ser una lista.');
   if (st.payments && typeof st.payments !== 'object') throw new Error('payments debe ser un objeto por mes.');
   var tam = JSON.stringify(st).length;
@@ -784,6 +806,18 @@ function aplanar_(st) {
     out['aho:' + s.id] = { entidad: 'Meta de ahorro', id: s.id, obj: s, json: JSON.stringify(s),
       resumen: (s.name || s.id) + ' | meta ' + moneda_(s.goal) };
   });
+  Object.keys(st.expenses || {}).forEach(function (mes) {
+    (st.expenses[mes] || []).forEach(function (x) {
+      out['gas:' + mes + ':' + x.id] = { entidad: 'Gasto ' + mes, id: x.id, obj: x, json: JSON.stringify(x),
+        resumen: (x.description || '') + ' | ' + moneda_(x.amount) + (x.paidBy ? ' | por ' + (personas[x.paidBy] || x.paidBy) : '') };
+    });
+  });
+  Object.keys(st.extraIncome || {}).forEach(function (mes) {
+    (st.extraIncome[mes] || []).forEach(function (x) {
+      out['ing:' + mes + ':' + x.id] = { entidad: 'Ingreso extra ' + mes, id: x.id, obj: x, json: JSON.stringify(x),
+        resumen: (x.description || '') + ' | ' + moneda_(x.amount) + ' | ' + (personas[x.personId] || x.personId || '') };
+    });
+  });
   if (st.settings) {
     out['cfg'] = { entidad: 'Configuración', id: 'settings', obj: st.settings, json: JSON.stringify(st.settings),
       resumen: 'Hogar: ' + (st.settings.householdName || '') };
@@ -818,9 +852,11 @@ function registrarBitacora_(ss, cambios, version, autor, dispositivo, marca) {
 var ENCABEZADOS = {
   Control: ['Dato', 'Valor'],
   Integrantes: ['ID', 'Nombre', 'Ingreso mensual', 'Color'],
-  Obligaciones: ['ID', 'Nombre', 'Categoría', 'Tipo', 'Monto', 'Responsable', 'Estado', 'Momento de pago', 'Capital deuda', 'Tasa', 'Tipo de tasa', 'Plazo (meses)', 'Cuotas pagadas'],
+  Obligaciones: ['ID', 'Nombre', 'Categoría', 'Tipo', 'Monto', 'Responsable', 'Estado', 'Momento de pago', 'Capital deuda', 'Tasa', 'Tipo de tasa', 'Plazo (meses)', 'Cuotas pagadas', 'Aplica desde', 'Día de pago'],
   Pagos: ['Mes', 'ID pago', 'Obligación', 'Categoría', 'Estado', 'Fecha', 'Hora', 'Pagado por', 'Monto', 'Notas', 'Comprobante', 'Enlace comprobante'],
   Ahorro: ['ID', 'Meta', 'Destino', 'Valor meta', 'Mes inicio', 'Mes fin', 'Método', 'Activa', 'Total planificado', 'Total real'],
+  Gastos: ['Mes', 'ID', 'Fecha', 'Descripción', 'Categoría', 'Pagado por', 'Monto', 'Compartido'],
+  IngresosExtra: ['Mes', 'ID', 'Integrante', 'Concepto', 'Monto'],
   Bitacora: ['Fecha y hora', 'Versión', 'Autor', 'Dispositivo', 'Acción', 'Entidad', 'ID', 'Descripción'],
   Usuarios: ['Correo', 'Nombre', 'Estado (activo / bloqueado)', 'Autorizado el'],
   Accesos: ['ID solicitud', 'Correo', 'Nombre', 'Dispositivo', 'Estado (pendiente / aprobado / rechazado / revocado)', 'Tipo', 'Token (huella)', 'Clave de aprobación (huella)', 'Solicitado', 'Resuelto', 'Último uso']
@@ -859,7 +895,7 @@ function escribirTablas_(ss, st, version, autor, marca) {
       o.status === 'finished' ? 'Finalizada' : 'Activa', o.paymentTiming || 'anticipado',
       o.type === 'debt' ? num_(dd.principal) : '', o.type === 'debt' ? num_(dd.rate) : '',
       o.type === 'debt' ? (dd.rateType || '') : '', o.type === 'debt' ? num_(dd.term) : '',
-      o.type === 'debt' ? num_(dd.paidTerms) : ''];
+      o.type === 'debt' ? num_(dd.paidTerms) : '', o.startMonth || '', o.dueDay || ''];
   }));
 
   var pagos = [];
@@ -881,14 +917,110 @@ function escribirTablas_(ss, st, version, autor, marca) {
     return [s.id, s.name || '', s.targetName || s.targetType || '', num_(s.goal), s.startMonth || '', s.endMonth || '',
       s.method || '', s.active ? 'Sí' : 'No', plan, real];
   }));
+
+  var gastos = [];
+  Object.keys(st.expenses || {}).sort().forEach(function (mes) {
+    (st.expenses[mes] || []).forEach(function (x) {
+      gastos.push([mes, x.id, x.date || '', x.description || '', x.category || '', personas[x.paidBy] || x.paidBy || '', num_(x.amount), x.shared === false ? 'No' : 'Sí']);
+    });
+  });
+  reemplazarTabla_(ss, 'Gastos', gastos);
+
+  var extras = [];
+  Object.keys(st.extraIncome || {}).sort().forEach(function (mes) {
+    (st.extraIncome[mes] || []).forEach(function (x) {
+      extras.push([mes, x.id, personas[x.personId] || x.personId || '', x.description || '', num_(x.amount)]);
+    });
+  });
+  reemplazarTabla_(ss, 'IngresosExtra', extras);
 }
 
 function reemplazarTabla_(ss, nombre, filas) {
-  var hoja = ss.getSheetByName(nombre) || ss.insertSheet(nombre);
+  var hoja = ss.getSheetByName(nombre);
   var ancho = ENCABEZADOS[nombre].length;
+  if (!hoja) hoja = ss.insertSheet(nombre);
+  // Encabezados siempre al día (pestañas nuevas o con columnas agregadas no necesitan reconfigurar)
+  if (hoja.getRange(1, ancho).getValue() !== ENCABEZADOS[nombre][ancho - 1]) {
+    hoja.getRange(1, 1, 1, ancho).setValues([ENCABEZADOS[nombre]]).setFontWeight('bold').setBackground('#e0e7ff');
+    hoja.setFrozenRows(1);
+  }
   var ultima = hoja.getLastRow();
   if (ultima > 1) hoja.getRange(2, 1, ultima - 1, ancho).clearContent();
   if (filas.length) hoja.getRange(2, 1, filas.length, ancho).setValues(filas);
+}
+
+// -------------------------------------------------------------------------
+// 6B. RECORDATORIOS DE PAGO POR CORREO
+// -------------------------------------------------------------------------
+
+/**
+ * Ejecutar UNA vez desde el editor: programa el envío diario (7 a. m., hora de Bogotá) de recordatorios.
+ * Para quitarlo: ejecutar quitarRecordatorioDiario().
+ */
+function instalarRecordatorioDiario() {
+  quitarRecordatorioDiario();
+  ScriptApp.newTrigger('enviarRecordatoriosPagos').timeBased().everyDays(1).atHour(7).inTimezone(FAMI.ZONA).create();
+  Logger.log('Recordatorio diario programado (7 a. m.). Solo se envía si hay pagos por vencer en 3 días o vencidos.');
+}
+
+function quitarRecordatorioDiario() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'enviarRecordatoriosPagos') ScriptApp.deleteTrigger(t);
+  });
+}
+
+/** Obligaciones con día de pago que vencen en los próximos 3 días (o ya vencieron este mes) y no están pagadas. */
+function pagosPorVencer_(st, hoy) {
+  var mes = Utilities.formatDate(hoy, FAMI.ZONA, 'yyyy-MM');
+  var dia = Number(Utilities.formatDate(hoy, FAMI.ZONA, 'd'));
+  var partes = mes.split('-');
+  var diasMes = new Date(Number(partes[0]), Number(partes[1]), 0).getDate();
+  var mesAnterior = Utilities.formatDate(new Date(Number(partes[0]), Number(partes[1]) - 2, 15), FAMI.ZONA, 'yyyy-MM');
+  var lista = [];
+  (st.obligations || []).forEach(function (o) {
+    var dueDay = Number(o.dueDay);
+    if (!dueDay || o.status === 'finished') return;
+    var periodo = o.paymentTiming === 'vencido' ? mesAnterior : mes;
+    if (o.startMonth && periodo < o.startMonth) return;
+    var pagado = ((st.payments && st.payments[periodo]) || []).some(function (p) { return p.obligationId === o.id && p.status === 'paid'; });
+    if (pagado) return;
+    var faltan = Math.min(dueDay, diasMes) - dia;
+    if (faltan <= 3) lista.push({ nombre: o.name, monto: num_(o.amount), faltan: faltan, dia: Math.min(dueDay, diasMes) });
+  });
+  return lista.sort(function (a, b) { return a.faltan - b.faltan; });
+}
+
+/** Envía un correo con los pagos por vencer a los integrantes activos (pestaña Usuarios). Lo ejecuta el disparador diario. */
+function enviarRecordatoriosPagos() {
+  var props = PropertiesService.getScriptProperties();
+  var st = leerEstado_(props);
+  if (!st) return;
+  var lista = pagosPorVencer_(st, new Date());
+  if (!lista.length) return;
+
+  var destinos = [];
+  try {
+    var hoja = SpreadsheetApp.openById(props.getProperty('SHEET_ID')).getSheetByName('Usuarios');
+    var n = hoja.getLastRow();
+    if (n > 1) hoja.getRange(2, 1, n - 1, 3).getValues().forEach(function (f) {
+      var correo = String(f[0]).trim().toLowerCase();
+      var estado = String(f[2]).trim().toLowerCase() || 'activo';
+      if (correo && estado === 'activo' && destinos.indexOf(correo) === -1) destinos.push(correo);
+    });
+  } catch (err) { console.warn('Usuarios: ' + err.message); }
+  if (!destinos.length && props.getProperty('OWNER_EMAIL')) destinos.push(props.getProperty('OWNER_EMAIL'));
+  if (!destinos.length) return;
+
+  var filas = lista.map(function (x) {
+    var cuando = x.faltan < 0 ? 'venció hace ' + (-x.faltan) + ' día(s)' : (x.faltan === 0 ? 'vence HOY' : 'vence en ' + x.faltan + ' día(s) (día ' + x.dia + ')');
+    return '<li><strong>' + escHtml_(x.nombre) + '</strong> · ' + moneda_(x.monto) + ' · ' + cuando + '</li>';
+  }).join('');
+  var vencidos = lista.filter(function (x) { return x.faltan <= 0; }).length;
+  var asunto = 'FAMIFINANZAS: ' + lista.length + ' pago(s) por vencer' + (vencidos ? ' (' + vencidos + ' hoy o vencido)' : '');
+  enviarCorreo_(destinos.join(','), asunto,
+    '<p>Hola. Estos pagos del hogar aún no se han marcado como pagados:</p><ul>' + filas + '</ul>' +
+    '<p>Cuando los paguen, márquenlos en la app para que dejen de aparecer.</p>',
+    FAMI.URL_APROBAR.replace('aprobar.html', ''), 'Abrir FAMIFINANZAS');
 }
 
 // -------------------------------------------------------------------------

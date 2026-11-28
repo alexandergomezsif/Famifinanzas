@@ -18,7 +18,13 @@
   <meta name="apple-mobile-web-app-title" content="Famifinanzas">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
-  <link rel="stylesheet" href="css/style.css?v=3.11.1">
+  <script>
+    // Registro de errores de la página (lo usan las pruebas automáticas y ayuda a soporte)
+    window.__errores = [];
+    window.addEventListener('error', e => { window.__errores.push(String(e.message || e)); });
+    window.addEventListener('unhandledrejection', e => { window.__errores.push(String((e.reason && e.reason.message) || e.reason)); });
+  </script>
+  <link rel="stylesheet" href="css/style.css?v=3.12.0">
   <!-- Chart.js para visualizaciones gráficas interactivas -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
@@ -36,7 +42,7 @@
       <form data-gate-view="form" onsubmit="FamiCloud.handleGateSubmit(event)">
         <p class="login-lead">Ingrese con su correo. La primera vez, el administrador de la familia aprueba su acceso desde su correo.</p>
         <label for="gate-name">Su nombre</label>
-        <input type="text" id="gate-name" class="form-input" placeholder="Ej: Karen" autocomplete="given-name" required>
+        <input type="text" id="gate-name" class="form-input" placeholder="Su nombre" autocomplete="given-name" required>
         <label for="gate-email">Su correo electrónico</label>
         <input type="email" id="gate-email" class="form-input" placeholder="nombre@gmail.com" autocomplete="email" required>
         <button type="submit" id="gate-submit" class="btn btn-primary login-btn">Solicitar acceso</button>
@@ -65,9 +71,9 @@
         <img src="logofamiliaicono.png" alt="Logo FAMIFINANZAS" class="brand-logo">
       </div>
       <div class="brand-titles">
-        <button type="button" id="app-version-badge" class="app-version-badge" onclick="app.onVersionBadgeClick()" title="Versión de la aplicación">v3.11.1</button>
+        <button type="button" id="app-version-badge" class="app-version-badge" onclick="app.onVersionBadgeClick()" title="Versión de la aplicación">v3.12.0</button>
         <h1 class="app-main-title">FAMIFINANZAS</h1>
-        <h2 class="app-family-subtitle" id="app-family-name-display">Familia Gómez Rico</h2>
+        <h2 class="app-family-subtitle" id="app-family-name-display"></h2>
       </div>
     </div>
 
@@ -85,7 +91,7 @@
 
       <span id="presence-pill" class="presence-pill" hidden role="status"><span class="presence-dot" aria-hidden="true"></span><span class="presence-text"></span></span>
 
-      <span class="month-pill-badge" id="current-month-display">Cargando...</span>
+      <button type="button" class="month-pill-badge" id="current-month-display" onclick="app.goToToday()">Cargando...</button>
 
       <button id="theme-toggle-btn" class="icon-btn" title="Alternar Modo Oscuro / Claro" aria-label="Cambiar tema">
         <svg id="theme-icon-sun" class="hidden" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -154,7 +160,16 @@
             <p class="view-desc">Visión integral del balance financiero, metas y estado mensual.</p>
             <p id="dash-last-update" class="last-update" hidden></p>
           </div>
+          <div class="dash-month-nav" role="group" aria-label="Mes del resumen">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="app.changeMonth(-1)" aria-label="Mes anterior">◀</button>
+            <span class="month-nav-label" id="dash-month-label"></span>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="app.changeMonth(1)" aria-label="Mes siguiente">▶</button>
+            <button type="button" class="btn btn-ghost btn-xs month-today-btn" onclick="app.goToToday()" hidden>Hoy</button>
+          </div>
         </div>
+
+        <div id="dash-onboarding"></div>
+        <div id="dash-due-alert"></div>
 
         <div class="dash-hero">
           <div class="dash-hero-main">
@@ -180,6 +195,7 @@
             <div class="metric-info">
               <span class="metric-label">Ingresos Totales</span>
               <span class="metric-value" id="dash-income">$0</span>
+              <span class="metric-sub" id="dash-income-sub"></span>
             </div>
           </div>
 
@@ -190,6 +206,7 @@
             <div class="metric-info">
               <span class="metric-label">Gastos Totales</span>
               <span class="metric-value" id="dash-expenses">$0.00</span>
+              <span class="metric-sub" id="dash-expenses-sub"></span>
             </div>
           </div>
 
@@ -242,6 +259,13 @@
             <!-- Pagos pendientes -->
           </div>
         </div>
+
+        <div class="content-card margin-top">
+          <div class="card-header">
+            <h3>¿Quién le debe a quién? (mes)</h3>
+          </div>
+          <div id="dash-settlement"></div>
+        </div>
       </section>
 
       <!-- 2. PERSONAS -->
@@ -259,6 +283,23 @@
 
         <div id="people-cards-grid" class="cards-grid">
           <!-- Tarjetas de personas -->
+        </div>
+
+        <div class="dashboard-grid margin-top">
+          <div class="content-card">
+            <div class="card-header activity-card-header">
+              <h3>Ingresos extra · <span id="extra-month-label"></span></h3>
+              <button type="button" class="btn btn-primary btn-sm" onclick="app.openExtraIncomeModal()">Agregar ingreso extra</button>
+            </div>
+            <div id="extra-income-list"></div>
+          </div>
+          <div class="content-card">
+            <div class="card-header">
+              <h3>¿Quién le debe a quién? (mes)</h3>
+            </div>
+            <p class="card-text muted-text">Compara lo que cada uno pagó (según "Pagado por") con lo que le correspondía por su % de ingresos.</p>
+            <div id="people-settlement"></div>
+          </div>
         </div>
       </section>
 
@@ -331,6 +372,7 @@
               <input type="month" id="payments-month-input" class="month-picker-overlay" aria-label="Elegir mes" onclick="try { this.showPicker(); } catch (e) {}">
             </label>
             <button type="button" class="btn btn-secondary btn-sm" onclick="app.changeMonth(1)" aria-label="Mes siguiente"><span class="hide-mobile">Siguiente </span>▶</button>
+            <button type="button" class="btn btn-ghost btn-xs month-today-btn" onclick="app.goToToday()" hidden>Hoy</button>
           </div>
         </div>
 
@@ -347,6 +389,14 @@
 
         <div id="payments-cards-grid" class="cards-grid">
           <!-- Lista de pagos por mes -->
+        </div>
+
+        <div class="content-card margin-top" id="expenses-card">
+          <div class="card-header activity-card-header">
+            <h3>Gastos variables · <span id="expenses-month-label"></span></h3>
+            <button type="button" class="btn btn-primary btn-sm" onclick="app.openExpenseModal()">Agregar gasto</button>
+          </div>
+          <div id="expenses-list"></div>
         </div>
       </section>
 
@@ -432,6 +482,18 @@
           </div>
         </div>
 
+        <!-- RESUMEN ANUAL -->
+        <div class="content-card margin-top">
+          <div class="card-header activity-card-header">
+            <h3>Resumen anual</h3>
+            <div class="section-actions">
+              <select id="annual-year" class="form-input" aria-label="Año del resumen" onchange="app.renderAnnualSummary()" style="width:auto;"></select>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="app.exportYearCSV()">Exportar a Excel (CSV)</button>
+            </div>
+          </div>
+          <div id="annual-summary" class="annual-table-wrap"></div>
+        </div>
+
         <!-- GRÁFICOS ESTADÍSTICOS -->
         <div class="stats-grid margin-top">
           <div class="content-card">
@@ -463,7 +525,7 @@
 
           <div class="content-card">
             <div class="card-header">
-              <h3>Evolución Mensual del Presupuesto</h3>
+              <h3>Evolución: Ingresos, Presupuesto y Pagado Real (6 meses)</h3>
             </div>
             <div class="chart-container">
               <canvas id="chart-monthly-evolution"></canvas>
@@ -489,7 +551,7 @@
             <form id="form-settings-general" onsubmit="app.saveGeneralSettings(event)">
               <div class="form-group">
                 <label for="setting-household-name">Nombre de la Familia / Hogar:</label>
-                <input type="text" id="setting-household-name" class="form-input" placeholder="Ej: Familia Gómez Rico" required>
+                <input type="text" id="setting-household-name" class="form-input" placeholder="Ej: Familia Pérez" required>
               </div>
 
               <div class="form-group">
@@ -501,12 +563,20 @@
             </form>
           </div>
 
+          <div class="content-card" id="needs-settings-card">
+            <div class="card-header">
+              <h3>Regla 50/30/20: ¿qué es "necesidad"?</h3>
+            </div>
+            <p class="card-text">Marque las categorías que su hogar considera necesidades básicas. Las demás cuentan como "estilo de vida". Las deudas y el ahorro van aparte (el 20%).</p>
+            <div id="needs-categories-grid" class="needs-grid"></div>
+          </div>
+
           <div class="content-card" id="app-version-card">
             <div class="card-header activity-card-header">
               <h3>Versión de la Aplicación</h3>
               <button type="button" id="app-update-btn" class="btn btn-primary btn-sm" onclick="app.forceUpdate()">Actualizar a la última versión</button>
             </div>
-            <p class="card-text" id="app-version-text">Versión instalada: 3.11.1</p>
+            <p class="card-text" id="app-version-text">Versión instalada: 3.12.0</p>
             <p class="card-text muted-text">Si alguien ve la aplicación desactualizada (por ejemplo, instalada en el celular), este botón descarga la última versión. Los datos no se borran.</p>
           </div>
 
@@ -580,7 +650,7 @@
         <div class="view-header">
           <div>
             <h2>Planeación de Ahorro Familiar e Individual</h2>
-            <p class="view-desc">Motor de ahorro progresivo para Alex &amp; Karen. Establece metas en conjunto o individuales y sigue el progreso mes a mes.</p>
+            <p class="view-desc">Motor de ahorro progresivo: metas en conjunto o individuales con seguimiento mes a mes.</p>
           </div>
           <button class="btn btn-primary" onclick="app.openSavingsPlanModal('new')">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
@@ -763,7 +833,7 @@
         <input type="hidden" id="person-id">
         <div class="form-group">
           <label for="person-name">Nombre Completo:</label>
-          <input type="text" id="person-name" class="form-input" placeholder="Ej: Alex Gómez" required>
+          <input type="text" id="person-name" class="form-input" placeholder="Ej: Ana Pérez" required>
         </div>
         <div class="form-group">
           <label for="person-income">Ingreso Mensual (<span class="curr-sym">$</span>):</label>
@@ -851,6 +921,25 @@
               <option value="vencido">Pago Mes Vencido (Mes Anterior)</option>
             </select>
           </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group flex-1">
+            <label for="ob-start-month">Aplica desde (mes):</label>
+            <input type="month" id="ob-start-month" class="form-input" required>
+            <small class="field-hint">No se generan cobros en meses anteriores.</small>
+          </div>
+          <div class="form-group flex-1">
+            <label for="ob-due-day">Día de pago (opcional):</label>
+            <input type="number" id="ob-due-day" class="form-input" min="1" max="31" placeholder="Ej: 15">
+            <small class="field-hint">Para avisos de vencimiento.</small>
+          </div>
+        </div>
+
+        <div class="form-group" id="ob-linked-plan-group" hidden>
+          <label for="ob-linked-plan">Registrar estos pagos en la meta de ahorro:</label>
+          <select id="ob-linked-plan" class="form-input"><option value="">No vincular</option></select>
+          <small class="field-hint">Al marcar el pago, el monto se suma solo como "ahorro real" de ese mes en la meta.</small>
         </div>
 
         <!-- CAMPOS CONDICIONALES PARA DEUDA FINALIZADA -->
@@ -1019,6 +1108,84 @@
     </div>
   </div>
 
+  <!-- Modal Gasto Variable -->
+  <div id="modal-expense" class="modal-overlay">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-expense-title">Agregar gasto variable</h3>
+        <button class="icon-btn modal-close" aria-label="Cerrar" onclick="app.closeModal('modal-expense')">&times;</button>
+      </div>
+      <form id="form-expense" onsubmit="app.saveExpense(event)">
+        <input type="hidden" id="ex-id">
+        <div class="form-group">
+          <label for="ex-description">Descripción:</label>
+          <input type="text" id="ex-description" class="form-input" placeholder="Ej: Mercado de la semana, droguería, salida" required maxlength="120">
+        </div>
+        <div class="form-row">
+          <div class="form-group flex-1">
+            <label for="ex-amount">Monto (<span class="curr-sym">$</span>):</label>
+            <input type="number" id="ex-amount" class="form-input" min="1" step="1" inputmode="numeric" required>
+          </div>
+          <div class="form-group flex-1">
+            <label for="ex-date">Fecha:</label>
+            <input type="date" id="ex-date" class="form-input" required>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group flex-1">
+            <label for="ex-category">Categoría:</label>
+            <select id="ex-category" class="form-input"></select>
+          </div>
+          <div class="form-group flex-1">
+            <label for="ex-paid-by">Pagado por:</label>
+            <select id="ex-paid-by" class="form-input"><option value="">-- Seleccionar Persona --</option></select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label style="display:flex;gap:0.5rem;align-items:center;cursor:pointer;">
+            <input type="checkbox" id="ex-shared" checked> Gasto del hogar (se reparte por % de ingresos)
+          </label>
+          <small class="field-hint">Desmárquelo si es un gasto personal de quien lo pagó.</small>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="ex-delete-btn" class="btn btn-ghost btn-ghost-danger" style="margin-right:auto;" onclick="app.deleteExpense()" hidden>Eliminar</button>
+          <button type="button" class="btn btn-secondary" onclick="app.closeModal('modal-expense')">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar gasto</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Ingreso Extra -->
+  <div id="modal-extra-income" class="modal-overlay">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-extra-title">Agregar ingreso extra</h3>
+        <button class="icon-btn modal-close" aria-label="Cerrar" onclick="app.closeModal('modal-extra-income')">&times;</button>
+      </div>
+      <form id="form-extra-income" onsubmit="app.saveExtraIncome(event)">
+        <input type="hidden" id="xi-id">
+        <div class="form-group">
+          <label for="xi-person">Integrante:</label>
+          <select id="xi-person" class="form-input" required></select>
+        </div>
+        <div class="form-group">
+          <label for="xi-description">Concepto:</label>
+          <input type="text" id="xi-description" class="form-input" placeholder="Ej: Prima de servicios, bono, venta" required maxlength="120">
+        </div>
+        <div class="form-group">
+          <label for="xi-amount">Monto (<span class="curr-sym">$</span>):</label>
+          <input type="number" id="xi-amount" class="form-input" min="1" step="1" inputmode="numeric" required>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="xi-delete-btn" class="btn btn-ghost btn-ghost-danger" style="margin-right:auto;" onclick="app.deleteExtraIncome()" hidden>Eliminar</button>
+          <button type="button" class="btn btn-secondary" onclick="app.closeModal('modal-extra-income')">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Modal Visor de Comprobante -->
   <div id="modal-receipt-view" class="modal-overlay">
     <div class="modal-card modal-lg">
@@ -1059,7 +1226,7 @@
         <!-- Resumen de Métricas Financieras -->
         <div class="debt-metrics-grid">
           <div class="debt-stat-card">
-            <span class="debt-stat-label">Capital / Préstamo</span>
+            <span class="debt-stat-label">Capital Inicial / Préstamo</span>
             <span class="debt-stat-val" id="debt-kpi-principal">$0.00</span>
             <span class="debt-stat-sub" id="debt-kpi-purpose">Destino</span>
           </div>
@@ -1074,7 +1241,7 @@
             <span class="debt-stat-sub" id="debt-kpi-terms">0 de 0 cuotas</span>
           </div>
           <div class="debt-stat-card">
-            <span class="debt-stat-label">Total Intereses (Normal)</span>
+            <span class="debt-stat-label">Intereses Pendientes (sin abonos)</span>
             <span class="debt-stat-val danger-text" id="debt-kpi-interest">$0.00</span>
             <span class="debt-stat-sub" id="debt-kpi-total-cost">Costo total crédito: $0.00</span>
           </div>
@@ -1260,7 +1427,7 @@
     <div class="print-report-header">
       <div>
         <h1 class="print-app-title">FAMIFINANZAS</h1>
-        <h2 class="print-family-subtitle" id="print-family-name">Familia Gómez Rico</h2>
+        <h2 class="print-family-subtitle" id="print-family-name"></h2>
         <p class="print-dev-sig">Desarrollado por Alex Gómez Avendaño</p>
       </div>
       <div class="print-report-meta">
@@ -1345,7 +1512,7 @@
     <div class="print-report-header">
       <div>
         <h1 class="print-app-title">FAMIFINANZAS</h1>
-        <h2 class="print-family-subtitle">Familia Gómez Rico</h2>
+        <h2 class="print-family-subtitle" id="print-debt-family-name"></h2>
         <p class="print-dev-sig">Desarrollado por Alex Gómez Avendaño</p>
       </div>
       <div class="print-report-meta">
@@ -1396,10 +1563,11 @@
     </div>
   </div>
 
-  <script src="js/app.js?v=3.11.1"></script>
-  <script src="js/cloud-sync.js?v=3.11.1"></script>
+  <script src="js/engines.js?v=3.12.0"></script>
+  <script src="js/app.js?v=3.12.0"></script>
+  <script src="js/cloud-sync.js?v=3.12.0"></script>
   <script>
-    window.FAMI_VERSION = '3.11.1';
+    window.FAMI_VERSION = '3.12.0';
     // Registro del Service Worker (instalación como app). updateViaCache 'none' obliga a revisar sw.js en cada apertura.
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FAMIFINANZAS · Pruebas automáticas</title>
+<style>
+  :root { --ok: #059669; --bad: #dc2626; --muted: #64748b; --bg: #f8fafc; --card: #fff; --text: #0f172a; --line: #e2e8f0; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #0f172a; --card: #1e293b; --text: #e2e8f0; --line: #334155; --muted: #94a3b8; } }
+  body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 16px; }
+  h1 { font-size: 1.3rem; margin: 0 0 0.25rem; }
+  .sum { font-weight: 700; margin: 0.5rem 0 1rem; }
+  .grp { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 0.75rem 1rem; margin-bottom: 0.75rem; }
+  .grp h2 { font-size: 1rem; margin: 0 0 0.4rem; }
+  .t { font-size: 0.88rem; padding: 0.15rem 0; }
+  .t.ok::before { content: '✔ '; color: var(--ok); font-weight: 700; }
+  .t.bad { color: var(--bad); }
+  .t.bad::before { content: '✘ '; font-weight: 700; }
+  .t small { color: var(--muted); }
+  iframe { width: 1px; height: 1px; border: 0; position: absolute; left: -9999px; }
+</style>
+</head>
+<body>
+<h1>FAMIFINANZAS · Pruebas automáticas</h1>
+<p>Se ejecutan en este navegador con datos de prueba (no usan ni modifican la nube de la familia). Solo funcionan en <code>localhost</code>: abra la carpeta con un servidor local (ver README).</p>
+<div id="sum" class="sum">Ejecutando...</div>
+<div id="out"></div>
+
+<script src="js/engines.js"></script>
+<script src="js/cloud-sync.js"></script>
+<script src="pruebas-etapas.js"></script>
+<script>
+(async function () {
+  const out = document.getElementById('out');
+  // Seguridad: las pruebas borran el almacenamiento del navegador. Solo se ejecutan en el computador de desarrollo
+  // (localhost), nunca en el sitio publicado, donde están los datos reales de la familia.
+  if (!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+    document.getElementById('sum').textContent = 'Las pruebas solo se ejecutan en el computador de desarrollo (localhost). Aquí podrían borrar los datos guardados en este navegador.';
+    window.__resultado = { bloqueado: true };
+    return;
+  }
+  const results = { ok: 0, bad: 0 };
+  let group = null;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  function G(name) { group = document.createElement('div'); group.className = 'grp'; group.innerHTML = '<h2></h2>'; group.firstChild.textContent = name; out.appendChild(group); }
+  function T(name, cond, detail) {
+    const d = document.createElement('div');
+    d.className = 't ' + (cond ? 'ok' : 'bad');
+    d.textContent = name + (detail !== undefined && !cond ? '  → ' + JSON.stringify(detail) : '');
+    group.appendChild(d);
+    cond ? results.ok++ : results.bad++;
+  }
+  const near = (a, b, tol = 1) => Math.abs(a - b) <= tol;
+  const today = FamiCore.todayMonth();
+  const prev = m => FamiCore.addMonths(today, -m);
+
+  // Datos de prueba (formato antiguo: sin startMonth, aportes por posición, deuda sin avanzar)
+  function fixture() {
+    return {
+      settings: { householdName: 'Familia Prueba', currency: '$', darkMode: false },
+      currentMonth: today, currentTab: 'dashboard',
+      people: [
+        { id: 'p_a', name: 'Ana', income: 4000000, color: '#4F46E5' },
+        { id: 'p_b', name: 'Beto', income: 2000000, color: 'red;background:url(x)' }
+      ],
+      obligations: [
+        { id: 'ob_arr', name: 'Arriendo', category: 'Vivienda', type: 'expense', amount: 1500000, responsible: 'shared' },
+        { id: 'ob_luz', name: 'Luz', category: 'Servicios Públicos', type: 'expense', amount: 200000, responsible: 'shared' },
+        { id: 'ob_cre', name: 'Crédito carro', category: 'Pago de Deuda', type: 'debt', amount: 0, responsible: 'p_a',
+          debtDetails: { purpose: 'Crédito Vehicular', principal: 10000000, rate: 12, rateType: 'NA', term: 10, paidTerms: 2 } },
+        { id: 'ob_aho', name: 'Ahorro', category: 'Ahorro e Inversión', type: 'savings', amount: 300000, responsible: 'shared' },
+        { id: 'ob_<b>x</b>', name: '<img src=x onerror=alert(1)>', category: 'Varios', type: 'expense', amount: 1000, responsible: 'p_b' }
+      ],
+      payments: {
+        [prev(2)]: [{ id: 'pay_old_arr', obligationId: 'ob_arr', status: 'paid', date: prev(2) + '-05', paidBy: 'p_a', amount: 1500000, notes: '', attachment: null }],
+        '2025-01': [{ id: 'pay_2025-01_ob_arr', obligationId: 'ob_arr', status: 'pending', date: '', paidBy: '', amount: 1500000, notes: '', attachment: null }]
+      },
+      savingsPlans: [{ id: 'sp_1', name: 'Vacaciones', targetType: 'shared', goal: 1200000, startMonth: prev(1), endMonth: FamiCore.addMonths(today, 2), method: 'uniform',
+        active: true, schedule: [
+          { month: prev(1), planned: 300000, contributions: [200000, 100000], accumulated: 300000, real: 0 },
+          { month: today, planned: 300000, contributions: [200000, 100000], accumulated: 600000, real: 0 },
+          { month: FamiCore.addMonths(today, 1), planned: 300000, contributions: [200000, 100000], accumulated: 900000, real: 0 },
+          { month: FamiCore.addMonths(today, 2), planned: 300000, contributions: [200000, 100000], accumulated: 1200000, real: 0 }] }]
+    };
+  }
+  // la cuota del crédito se calcula con el motor
+  const fx = fixture();
+  fx.obligations[2].amount = Math.round(FinancialEngine.calculateFrenchPMT(10000000, 0.01, 10));
+
+  async function loadApp(state) {
+    localStorage.clear();
+    sessionStorage.setItem('famifinanzas_cloud_skip_session', '1');
+    if (state) localStorage.setItem('family_finance_data_v1', JSON.stringify(state));
+    const old = document.querySelector('iframe'); if (old) old.remove();
+    const f = document.createElement('iframe');
+    f.src = 'index.html?prueba=' + Date.now();
+    document.body.appendChild(f);
+    for (let i = 0; i < 100 && !(f.contentWindow && f.contentWindow.app && f.contentWindow.FamiCloud); i++) await sleep(100);
+    const w = f.contentWindow;
+    w.app.confirmDialog = async () => true;   // respuestas automáticas en las pruebas
+    w.app.alertDialog = async () => true;
+    return w;
+  }
+
+  // ===================== MOTORES =====================
+  G('Motores de cálculo (engines.js)');
+  T('Cuota sistema francés: $10.000.000 al 1% mensual en 12 cuotas = $888.488', near(FinancialEngine.calculateFrenchPMT(10000000, 0.01, 12), 888487.89, 0.5));
+  T('Tasa 12% E.A. equivale a 0,9489% mensual', near(FinancialEngine.convertRateToMonthly(12, 'EA') * 100, 0.9489, 0.0001));
+  const st = FinancialEngine.currentDebtStatus({ principal: 10000000, rate: 12, rateType: 'NA', term: 10, paidTerms: 2 });
+  T('Saldo de deuda tras 2 de 10 cuotas es menor que el capital y faltan 8', st.balance < 10000000 && st.balance > 7000000 && st.remainingTerms === 8, st);
+  const simHoy = FinancialEngine.simulateDebtAcceleration(st.balance, st.monthlyRate, st.remainingTerms, 0, st.pmt);
+  T('Simulación desde hoy termina en las 8 cuotas restantes', simHoy.base.totalPeriods === 8, simHoy.base.totalPeriods);
+  const sp = SavingsEngine.splitContribution(300001, [{ id: 'a', income: 2 }, { id: 'b', income: 1 }], 'shared');
+  T('Reparto de aporte por persona suma exacto y se guarda por id', sp.a + sp.b === 300001 && sp.a === 200001, sp);
+  const plan = SavingsEngine.generatePlan(1000000, ['2026-01', '2026-02', '2026-03'], 'uniform', 0, [{ id: 'a', income: 1 }], 'shared');
+  T('Plan de ahorro uniforme suma exactamente la meta', plan.schedule.reduce((s, r) => s + r.planned, 0) === 1000000);
+  T('safeColor bloquea estilos inyectados', safeColor('red;background:url(x)') === '#4F46E5' && safeColor('#10B981') === '#10B981');
+  T('Obligación activa solo desde su mes de inicio', !FamiCore.isObligationActiveInMonth({ startMonth: '2026-05' }, '2026-04') && FamiCore.isObligationActiveInMonth({ startMonth: '2026-05' }, '2026-05'));
+  T('Obligación finalizada no aplica después de su mes de finalización',
+    !FamiCore.isObligationActiveInMonth({ status: 'finished', finishedDate: '2026-03-10' }, '2026-04') && FamiCore.isObligationActiveInMonth({ status: 'finished', finishedDate: '2026-03-10' }, '2026-03'));
+
+  // ===================== ETAPA 1 =====================
+  G('Etapa 1 · Errores de datos');
+  let w = await loadApp(fx);
+  let app = w.app;
+  const ob = id => app.state.obligations.find(o => o.id === id);
+  const pays = m => app.state.payments[m] || [];
+
+  T('La app carga los datos de prueba', app.state.people.length === 2 && app.state.obligations.length === 5);
+  T('Mes de inicio inferido = primer mes con pago (arriendo)', ob('ob_arr').startMonth === prev(2), ob('ob_arr').startMonth);
+  T('Mes de inicio de obligación sin pagos = mes actual', ob('ob_aho').startMonth === today, ob('ob_aho').startMonth);
+  T('Color inválido de un integrante se corrige al cargar', /^#/.test(app.state.people[1].color), app.state.people[1].color);
+  T('Aportes del plan convertidos a { id: monto }', JSON.stringify(app.state.savingsPlans[0].schedule[0].contributions) === JSON.stringify({ p_a: 200000, p_b: 100000 }),
+    app.state.savingsPlans[0].schedule[0].contributions);
+
+  // Navegar a un mes antiguo no crea "vencidos" fantasma y limpia los que había
+  let saves = 0; const origSave = app.saveState.bind(app); app.saveState = () => { saves++; origSave(); };
+  app.state.currentMonth = '2025-01'; app.ensurePaymentsForCurrentMonth();
+  T('En 2025-01 no hay pendientes de obligaciones que aún no existían', pays('2025-01').length === 0, pays('2025-01'));
+  saves = 0;
+  app.state.currentMonth = '2024-06'; app.ensurePaymentsForCurrentMonth();
+  T('Navegar a un mes vacío no guarda ni sube nada a la nube', saves === 0 && !app.state.payments['2024-06'], saves);
+  app.state.currentMonth = today; app.ensurePaymentsForCurrentMonth();
+  app.saveState = origSave;
+
+  // El ciclo de cobro (mes vencido) ahora sí se guarda
+  app.openObligationModal('ob_luz');
+  w.document.getElementById('ob-payment-timing').value = 'vencido';
+  w.document.getElementById('ob-amount').value = '250000';
+  w.document.getElementById('form-obligation').requestSubmit();
+  await sleep(50);
+  T('"Mes vencido" queda guardado al editar la obligación', ob('ob_luz').paymentTiming === 'vencido', ob('ob_luz').paymentTiming);
+  T('Al pasar a "mes vencido" el mes actual muestra la cuenta del mes anterior', pays(today).some(p => p.obligationId === 'ob_luz' && p.status === 'pending'), ob('ob_luz').startMonth);
+
+  // Cambiar el monto actualiza el pendiente del mes
+  app.openObligationModal('ob_arr');
+  w.document.getElementById('ob-amount').value = '1600000';
+  w.document.getElementById('form-obligation').requestSubmit();
+  await sleep(50);
+  const pArr = pays(today).find(p => p.obligationId === 'ob_arr');
+  T('Cambiar el monto de la obligación actualiza el pendiente del mes', pArr && pArr.amount === 1600000, pArr);
+  T('Editar no borra campos existentes (mes de inicio se conserva)', ob('ob_arr').startMonth === prev(2), ob('ob_arr').startMonth);
+
+  // Marcar pagado una cuota de deuda suma cuota pagada; deshacer la resta
+  const pCre = pays(today).find(p => p.obligationId === 'ob_cre');
+  app.quickPay(pCre.id);
+  T('Marcar pagada la cuota del crédito suma 1 cuota pagada (2 → 3)', ob('ob_cre').debtDetails.paidTerms === 3, ob('ob_cre').debtDetails.paidTerms);
+  T('Pago de una sola persona responsable queda a su nombre sin preguntar', pays(today).find(p => p.id === pCre.id).paidBy === 'p_a');
+  app.applyPaymentChange(today, pCre.id, { status: 'pending', date: '', time: '' });
+  T('Revertir el pago resta la cuota (3 → 2)', ob('ob_cre').debtDetails.paidTerms === 2, ob('ob_cre').debtDetails.paidTerms);
+
+  // Pago compartido sin pagador: abre el formulario en vez de registrar a ciegas
+  const pAho = pays(today).find(p => p.obligationId === 'ob_aho');
+  app.quickPay(pAho.id);
+  T('Pago compartido sin pagador abre el formulario para elegir quién pagó',
+    w.document.getElementById('modal-payment').classList.contains('active') && pays(today).find(p => p.id === pAho.id).status === 'pending');
+  app.closeModal('modal-payment');
+
+  // Mes vencido: al pagar, el registro pasa a la hoja del mes anterior
+  const pLuz = pays(today).find(p => p.obligationId === 'ob_luz');
+  app.applyPaymentChange(today, pLuz.id, { status: 'paid', date: FamiCore.todayDate(), paidBy: 'p_b' });
+  T('Pago "mes vencido" queda en la hoja del mes anterior', pays(prev(1)).some(p => p.obligationId === 'ob_luz' && p.status === 'paid') && !pays(today).some(p => p.id === pLuz.id));
+
+  // Simulación del crédito parte del saldo actual
+  const ds = app.getDebtSimulation(ob('ob_cre'));
+  T('Simulador del crédito arranca en el saldo actual (8 cuotas restantes)', ds.sim.base.totalPeriods === 8 && ds.status.balance < 10000000, ds.sim.base.totalPeriods);
+
+  // Reordenar integrantes no cruza los aportes
+  app.state.people.reverse();
+  app.state = app.normalizeAndMigrateState(app.state);
+  T('Al cambiar el orden de integrantes, cada aporte sigue con su dueño', app.state.savingsPlans[0].schedule[0].contributions.p_a === 200000);
+
+  // Eliminar obligación con pagos: se borran en todos los meses (sin huérfanos)
+  app.confirmDialog = async () => false; // "Eliminar de todas formas" y luego... false = no
+  await app.deleteObligation('ob_arr');
+  T('Cancelar la eliminación no borra nada', !!ob('ob_arr'));
+  let n = 0; app.confirmDialog = async () => (n++ === 0 ? false : true); // 1º: eliminar de todas formas, 2º: confirmar
+  await app.deleteObligation('ob_arr');
+  const orphan = Object.values(app.state.payments).flat().some(p => p.obligationId === 'ob_arr');
+  T('Eliminar obligación borra sus pagos de todos los meses', !ob('ob_arr') && !orphan);
+  app.confirmDialog = async () => true;
+
+  // Eliminar integrante: sus obligaciones pasan a compartido
+  await app.deletePerson('p_b');
+  T('Eliminar integrante pasa sus obligaciones a "Compartido"', ob('ob_<b>x</b>').responsible === 'shared');
+  T('Los aportes del plan se recalculan con los integrantes que quedan', Object.keys(app.state.savingsPlans[0].schedule[0].contributions).join() === 'p_a');
+
+  // Nombres con HTML no se ejecutan
+  app.switchTab('obligations');
+  T('Nombres con HTML se muestran como texto (no se ejecutan)', !w.document.querySelector('#obligations-cards-grid img'));
+  T('Sin errores de JavaScript en la app', !(w.__errores || []).length, w.__errores);
+
+  window.__etapa = 1;
+  if (window.runMore) await window.runMore({ G, T, near, sleep, loadApp, fixture: () => { const f = fixture(); f.obligations[2].amount = fx.obligations[2].amount; return f; }, today, prev });
+
+  document.getElementById('sum').textContent = `${results.ok} pruebas correctas · ${results.bad} con error`;
+  document.getElementById('sum').style.color = results.bad ? 'var(--bad)' : 'var(--ok)';
+  document.title = (results.bad ? '✘ ' : '✔ ') + document.title;
+  window.__resultado = results;
+})().catch(e => { document.getElementById('sum').textContent = 'Error ejecutando pruebas: ' + e.message + '\n' + e.stack; window.__resultado = { error: e.message }; });
+</script>
+</body>
+</html>

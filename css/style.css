@@ -2430,3 +2430,93 @@ button, input, select, textarea { font-family: inherit; }
   text-align: center; font-size: 0.72rem; color: var(--text-muted); padding: 1.5rem 0 0.5rem; letter-spacing: 0.02em;
 }
 @media print { .app-version-badge, .app-footer { display: none !important; } }
+
+/* =========================================================================
+   FAMIFINANZAS 3.12 — ventanas propias, avisos con acción, campos nuevos,
+   selector de mes en el panel, liquidación, vencimientos y resumen anual
+   ========================================================================= */
+.toast { display: flex; align-items: center; gap: 0.75rem; }
+.toast-action {
+  background: rgba(255, 255, 255, 0.18); color: #fff; border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 999px; padding: 0.25rem 0.75rem; font-weight: 700; font-size: 0.82rem; cursor: pointer; white-space: nowrap;
+}
+.toast-action:hover { background: rgba(255, 255, 255, 0.3); }
+.app-dialog { z-index: 300; }
+.app-dialog-card { max-width: 440px; display: block; padding: 0; }
+.app-dialog-card .modal-header { padding: 1rem 1.25rem 0.25rem; }
+.app-dialog-msg { padding: 0.5rem 1.25rem 1rem; white-space: pre-line; color: var(--text-secondary, var(--text-primary)); line-height: 1.5; font-size: 0.95rem; }
+.app-dialog-card .modal-footer { padding: 0.75rem 1.25rem 1rem; display: flex; justify-content: flex-end; gap: 0.5rem; flex-wrap: wrap; }
+.field-hint { display: block; margin-top: 0.25rem; font-size: 0.76rem; color: var(--text-muted); }
+:focus-visible { outline: 2px solid var(--primary, #4f46e5); outline-offset: 2px; }
+
+/* Tarjetas de resumen: sin cifras cortadas en escritorio */
+.metrics-grid.metrics-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 1180px) { .metrics-grid.metrics-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.metrics-grid-4 .metric-value { overflow: visible; text-overflow: clip; font-size: clamp(1rem, 0.75rem + 0.7vw, 1.3rem); }
+.metrics-grid-4 .metric-sub { font-size: 0.72rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 480px) {
+  .metrics-grid.metrics-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Selector de mes en el panel */
+.dash-month-nav { display: flex; align-items: center; gap: 0.4rem; }
+.dash-month-nav .month-nav-label { font-weight: 700; min-width: 9.5rem; text-align: center; }
+.dash-month-nav .btn { min-width: 2.25rem; justify-content: center; }
+.month-today-btn[hidden] { display: none; }
+
+/* Bienvenida (primer uso) */
+.onboarding-card { border: 1.5px dashed var(--primary, #4f46e5); }
+.onboarding-steps { margin: 0.75rem 0 0; padding-left: 1.2rem; line-height: 1.9; }
+.onboarding-steps .done { color: var(--success); text-decoration: line-through; }
+
+/* Vencimientos */
+.due-tag { font-size: 0.72rem; font-weight: 700; padding: 0.1rem 0.45rem; border-radius: 999px; white-space: nowrap; }
+.due-soon { background: var(--warning-bg); color: var(--warning); }
+.due-late { background: var(--danger-bg); color: var(--danger); }
+.due-ok { background: var(--bg-hover, rgba(0,0,0,0.05)); color: var(--text-muted); }
+.due-alert { display: flex; align-items: center; gap: 0.6rem; padding: 0.7rem 1rem; border-radius: var(--radius-md);
+  background: var(--warning-bg); color: var(--warning); border: 1px solid var(--warning); margin-bottom: 1rem; font-weight: 600; font-size: 0.9rem; }
+.due-alert.is-late { background: var(--danger-bg); color: var(--danger); border-color: var(--danger); }
+
+/* Liquidación "quién le debe a quién" */
+.settle-row { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.45rem 0; border-bottom: 1px solid var(--border-color); font-size: 0.88rem; }
+.settle-row:last-child { border-bottom: 0; }
+.settle-pos { color: var(--success); font-weight: 700; }
+.settle-neg { color: var(--danger); font-weight: 700; }
+.settle-transfer { margin-top: 0.6rem; padding: 0.65rem 0.8rem; border-radius: var(--radius-md); background: var(--primary-light); color: var(--primary); font-weight: 700; font-size: 0.9rem; }
+.settle-even { margin-top: 0.6rem; padding: 0.65rem 0.8rem; border-radius: var(--radius-md); background: var(--success-bg); color: var(--success); font-weight: 700; font-size: 0.9rem; }
+
+/* Gastos variables e ingresos extra */
+.mini-list { display: flex; flex-direction: column; gap: 0.4rem; }
+.mini-item { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.6rem; align-items: center; padding: 0.55rem 0.7rem;
+  border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-card, var(--bg-surface)); }
+.mini-item .mi-title { font-weight: 600; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-item .mi-sub { font-size: 0.75rem; color: var(--text-muted); }
+.mini-item .mi-amount { font-weight: 700; white-space: nowrap; }
+.mini-total { display: flex; justify-content: space-between; font-weight: 700; padding: 0.5rem 0.2rem 0; font-size: 0.9rem; }
+.section-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+
+/* Resumen anual */
+.annual-table-wrap { overflow-x: auto; }
+.annual-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+.annual-table th, .annual-table td { padding: 0.45rem 0.6rem; text-align: right; border-bottom: 1px solid var(--border-color); white-space: nowrap; }
+.annual-table th:first-child, .annual-table td:first-child { text-align: left; }
+.annual-table thead th { background: var(--bg-hover, rgba(0,0,0,0.04)); color: var(--text-secondary, var(--text-muted)); font-weight: 700; }
+.annual-table tfoot td { font-weight: 800; }
+.annual-table .neg { color: var(--danger); }
+.annual-table .is-current td { background: var(--primary-light); }
+
+/* Categorías que son "necesidad" (50/30/20) */
+.needs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0.4rem 1rem; margin: 0.5rem 0 1rem; }
+.needs-grid label { display: flex; align-items: center; gap: 0.45rem; font-size: 0.88rem; cursor: pointer; }
+.margin-bottom { margin-bottom: 1rem; }
+.month-pill-badge { cursor: pointer; border: 0; font: inherit; }
+.month-pill-other { background: var(--warning-bg) !important; color: var(--warning) !important; }
+.view-header .dash-month-nav { flex-shrink: 0; }
+@media (max-width: 768px) {
+  #view-dashboard .view-header { flex-wrap: wrap; gap: 0.5rem; }
+  .dash-month-nav { width: 100%; justify-content: space-between; }
+  .dash-month-nav .month-nav-label { flex: 1; min-width: 0; }
+}
+/* Flechas de mes visibles también en modo oscuro (van sobre el fondo, no sobre una tarjeta) */
+.dash-month-nav .btn-secondary, .month-selector .btn-secondary { background: var(--bg-card, var(--bg-surface)); border: 1px solid var(--border-color); color: var(--text-primary); }

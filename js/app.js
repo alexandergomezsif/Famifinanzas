@@ -6,278 +6,6 @@
  */
 
 /**
- * MOTOR MATEMÁTICO FINANCIERO OFICIAL (Versión 1.0)
- * Implementación exacta de fórmulas de ingeniería financiera y amortización francesa.
- */
-/**
- * Escapa texto del usuario antes de insertarlo como HTML (nombres, notas, categorías).
- * Evita que un texto con < > " ' & rompa la interfaz o ejecute código al compartir datos entre dispositivos.
- */
-function esc(value) {
-  return String(value === undefined || value === null ? '' : value)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
-
-class FinancialEngine {
-  /**
-   * Convierte tasas a periódica mensual vencida (ip)
-   * @param {number} rate - Tasa en porcentaje (ej: 18.5)
-   * @param {string} type - 'EA' (Efectiva Anual), 'MV' (Mensual Vencida), 'NA' (Nominal Anual Mes Vencido)
-   * @returns {number} Tasa mensual en decimal (ej: 0.0142)
-   */
-  static convertRateToMonthly(rate, type = 'EA') {
-    const r = parseFloat(rate) || 0;
-    if (r <= 0) return 0;
-
-    switch (type) {
-      case 'EA':
-        // ip = (1 + EA)^(1/12) - 1
-        return Math.pow(1 + (r / 100), 1 / 12) - 1;
-      case 'MV':
-        // ip = MV / 100
-        return r / 100;
-      case 'NA':
-        // ip = (NA / 12) / 100
-        return (r / 12) / 100;
-      default:
-        return Math.pow(1 + (r / 100), 1 / 12) - 1;
-    }
-  }
-
-  /**
-   * Cálculo de Cuota Fija por el Sistema Francés
-   * PMT = P * [i * (1 + i)^n] / [(1 + i)^n - 1]
-   */
-  static calculateFrenchPMT(principal, monthlyRate, totalTerms) {
-    const P = parseFloat(principal) || 0;
-    const i = parseFloat(monthlyRate) || 0;
-    const n = parseInt(totalTerms) || 1;
-
-    if (P <= 0 || n <= 0) return 0;
-    if (i <= 0) return P / n; // Sin interés
-
-    const factor = Math.pow(1 + i, n);
-    const pmt = P * (i * factor) / (factor - 1);
-    return isNaN(pmt) ? 0 : pmt;
-  }
-
-  /**
-   * Genera el cuadro de amortización completo mes a mes
-   */
-  static generateAmortizationSchedule(principal, monthlyRate, totalTerms, extraMonthlyPayment = 0) {
-    const P = parseFloat(principal) || 0;
-    const i = parseFloat(monthlyRate) || 0;
-    const n = parseInt(totalTerms) || 1;
-    const extra = parseFloat(extraMonthlyPayment) || 0;
-
-    if (P <= 0 || n <= 0) {
-      return { schedule: [], totalInterestPaid: 0, totalAmountPaid: 0, totalPeriods: 0, originalPMT: 0 };
-    }
-
-    const basePMT = this.calculateFrenchPMT(P, i, n);
-    const schedule = [];
-    let currentBalance = P;
-    let totalInterest = 0;
-    let totalPaid = 0;
-    let period = 1;
-
-    // Iteramos hasta liquidar la deuda o un límite de seguridad
-    const maxPeriods = Math.max(n + 12, 360);
-
-    while (currentBalance > 0.01 && period <= maxPeriods) {
-      const interestPayment = currentBalance * i;
-      let standardCapitalPayment = basePMT - interestPayment;
-      if (standardCapitalPayment < 0) standardCapitalPayment = 0;
-
-      let totalCapitalPayment = standardCapitalPayment + extra;
-
-      // Si el capital excede el saldo restante, ajustamos el último pago
-      if (totalCapitalPayment >= currentBalance) {
-        totalCapitalPayment = currentBalance;
-      }
-
-      const totalMonthlyPayment = interestPayment + totalCapitalPayment;
-      currentBalance = Math.max(0, currentBalance - totalCapitalPayment);
-
-      totalInterest += interestPayment;
-      totalPaid += totalMonthlyPayment;
-
-      schedule.push({
-        period,
-        payment: totalMonthlyPayment,
-        capital: totalCapitalPayment,
-        interest: interestPayment,
-        balance: currentBalance,
-        isExtra: extra > 0
-      });
-
-      period++;
-    }
-
-    return {
-      schedule,
-      totalInterestPaid: totalInterest,
-      totalAmountPaid: totalPaid,
-      totalPeriods: schedule.length,
-      originalPMT: basePMT
-    };
-  }
-
-  /**
-   * Simula la aceleración y calcula el ahorro neto en intereses y tiempo
-   */
-  static simulateDebtAcceleration(principal, monthlyRate, totalTerms, extraMonthlyPayment) {
-    const baseResult = this.generateAmortizationSchedule(principal, monthlyRate, totalTerms, 0);
-    const acceleratedResult = this.generateAmortizationSchedule(principal, monthlyRate, totalTerms, extraMonthlyPayment);
-
-    const monthsSaved = Math.max(0, baseResult.totalPeriods - acceleratedResult.totalPeriods);
-    const interestSaved = Math.max(0, baseResult.totalInterestPaid - acceleratedResult.totalInterestPaid);
-    const totalSaved = Math.max(0, baseResult.totalAmountPaid - acceleratedResult.totalAmountPaid);
-
-    return {
-      base: baseResult,
-      accelerated: acceleratedResult,
-      monthsSaved,
-      interestSaved,
-      totalSaved,
-      extraMonthlyPayment
-    };
-  }
-}
-
-/**
- * MOTOR MATEMÁTICO DE AHORRO PROGRESIVO (SavingsEngine v1.0)
- */
-class SavingsEngine {
-  /**
-   * Calcula los ratios de participación por ingresos
-   */
-  static calculateIncomeRatios(people) {
-    const totalIncome = people.reduce((s, p) => s + (parseFloat(p.income) || 0), 0);
-    if (totalIncome === 0) return people.map(() => 0);
-    return people.map(p => (parseFloat(p.income) || 0) / totalIncome);
-  }
-
-  /**
-   * Genera los meses entre startMonth y endMonth (inclusive)
-   * @returns {string[]} Array de 'YYYY-MM'
-   */
-  static generateMonthRange(startMonth, endMonth) {
-    const months = [];
-    const [sy, sm] = startMonth.split('-').map(Number);
-    const [ey, em] = endMonth.split('-').map(Number);
-    let y = sy, m = sm;
-    while (y < ey || (y === ey && m <= em)) {
-      months.push(`${y}-${String(m).padStart(2, '0')}`);
-      m++;
-      if (m > 12) { m = 1; y++; }
-    }
-    return months;
-  }
-
-  /**
-   * Calcula incremento aritmético d para que Sum(A + k*d, k=0..n-1) = M
-   * M = n/2 * [2A + (n-1)*d]  =>  d = (2M/n - 2A) / (n-1)
-   */
-  static calculateArithmeticIncrement(goal, n, firstPayment) {
-    if (n <= 1) return 0;
-    return (2 * goal / n - 2 * firstPayment) / (n - 1);
-  }
-
-  /**
-   * Genera el plan mensual de pagos
-   * @returns {{schedule: Array, valid: boolean, error: string|null}}
-   */
-  static generatePlan(goal, months, method, firstPayment, people, targetType = 'shared') {
-    const n = months.length;
-    if (n === 0 || goal <= 0) return { schedule: [], valid: false, error: 'Parámetros inválidos.' };
-
-    const ratios = this.calculateIncomeRatios(people);
-    let amounts = [];
-
-    if (method === 'uniform') {
-      const monthly = goal / n;
-      amounts = Array(n).fill(monthly);
-    } else if (method === 'arithmetic_inc' || method === 'arithmetic_dec') {
-      const A = parseFloat(firstPayment) || 0;
-      const d = this.calculateArithmeticIncrement(goal, n, A);
-
-      if (method === 'arithmetic_inc' && d < 0) {
-        return { schedule: [], valid: false, error: `Plan inviable: El ahorro inicial ($${A.toLocaleString('es-CO', { maximumFractionDigits: 0 })}) ya supera la cuota uniforme necesaria para la meta. Reduzca el ahorro inicial o aumente la meta.` };
-      }
-      if (method === 'arithmetic_dec' && d > 0) {
-        return { schedule: [], valid: false, error: `Para un plan decreciente, el ahorro inicial debe ser mayor que la cuota promedio. Aumente el ahorro inicial.` };
-      }
-
-      amounts = Array.from({ length: n }, (_, k) => A + k * d);
-      const anyNegative = amounts.some(a => a < 0);
-      if (anyNegative) {
-        return { schedule: [], valid: false, error: `El plan genera cuotas negativas con estos parámetros. Ajuste el ahorro inicial.` };
-      }
-    }
-
-    // Adjust last period for exact total
-    const rawSum = amounts.reduce((s, a) => s + a, 0);
-    const diff = goal - rawSum;
-    amounts[n - 1] += diff;
-
-    // Build schedule with per-person distribution (shared or individual)
-    let accumulated = 0;
-    const schedule = months.map((month, i) => {
-      const quotaAmount = amounts[i];
-      accumulated += quotaAmount;
-
-      let contributions;
-      if (targetType === 'shared') {
-        contributions = ratios.map((r, ri) => {
-          if (ri === ratios.length - 1) {
-            const othersSum = ratios.slice(0, ri).reduce((s, r2) => s + Math.round(quotaAmount * r2), 0);
-            return Math.round(quotaAmount) - othersSum;
-          }
-          return Math.round(quotaAmount * r);
-        });
-      } else {
-        contributions = people.map(p => (p.id === targetType ? Math.round(quotaAmount) : 0));
-      }
-
-      return {
-        month,
-        planned: Math.round(quotaAmount),
-        contributions,
-        accumulated: Math.round(accumulated),
-        real: 0,
-        realNotes: ''
-      };
-    });
-
-    // Final total check: adjust last month planned
-    const totalPlanned = schedule.reduce((s, r) => s + r.planned, 0);
-    if (totalPlanned !== goal) {
-      schedule[n - 1].planned += (goal - totalPlanned);
-      const lastFam = schedule[n - 1].planned;
-      if (targetType === 'shared') {
-        schedule[n - 1].contributions = ratios.map((r, ri) => {
-          if (ri === ratios.length - 1) {
-            const othersSum = ratios.slice(0, ri).reduce((s2, _r2, j2) => s2 + schedule[n-1].contributions[j2], 0);
-            return lastFam - othersSum;
-          }
-          return Math.round(lastFam * r);
-        });
-      } else {
-        schedule[n - 1].contributions = people.map(p => (p.id === targetType ? lastFam : 0));
-      }
-    }
-
-    return { schedule, valid: true, error: null };
-  }
-
-  static formatCOP(value) {
-    return Math.round(value).toLocaleString('es-CO', { maximumFractionDigits: 0 });
-  }
-}
-
-/**
  * CLASE PRINCIPAL DE LA APLICACIÓN
  */
 class FinanceApp {
@@ -315,129 +43,20 @@ class FinanceApp {
     return this.normalizeAndMigrateState(this.getDefaultInitialState());
   }
 
+  /**
+   * Estado inicial de un dispositivo nuevo: vacío. Antes traía datos de ejemplo (pagos, sueldos y nombres)
+   * que se veían como reales y quedaban publicados en el código. La guía del panel ayuda a empezar.
+   */
   getDefaultInitialState() {
-    const defaultMonth = this.getSystemMonth();
     return {
-      settings: {
-        householdName: 'Familia Gómez Rico',
-        currency: '$',
-        darkMode: false,
-      },
-      currentMonth: defaultMonth,
+      settings: { householdName: 'Mi Familia', currency: '$', darkMode: false },
+      currentMonth: this.getSystemMonth(),
       currentTab: 'dashboard',
-      people: [
-        { id: 'p_1', name: 'Alex (Esposo)', income: 4500000, color: '#4F46E5' },
-        { id: 'p_2', name: 'Karen (Esposa)', income: 3200000, color: '#10B981' },
-      ],
-      obligations: [
-        {
-          id: 'ob_1',
-          name: 'Alquiler de Vivienda',
-          category: 'Vivienda',
-          type: 'expense',
-          amount: 1500000,
-          responsible: 'shared',
-        },
-        {
-          id: 'ob_2',
-          name: 'Servicios Públicos (Luz, Agua, Gas, Internet)',
-          category: 'Servicios Públicos',
-          type: 'expense',
-          amount: 450000,
-          responsible: 'shared',
-        },
-        {
-          id: 'ob_3',
-          name: 'Mercado y Alimentación Familiar',
-          category: 'Alimentación y Mercado',
-          type: 'expense',
-          amount: 1200000,
-          responsible: 'shared',
-        },
-        {
-          id: 'ob_4',
-          name: 'Crédito Vehicular',
-          category: 'Pago de Deuda',
-          type: 'debt',
-          amount: 680000,
-          responsible: 'p_1',
-          debtDetails: {
-            purpose: 'Crédito Vehicular',
-            principal: 25000000,
-            rate: 18.5,
-            rateType: 'EA',
-            term: 48,
-            paidTerms: 8
-          }
-        },
-        {
-          id: 'ob_5',
-          name: 'Fondo de Emergencia Familiar',
-          category: 'Ahorro e Inversión',
-          type: 'savings',
-          amount: 800000,
-          responsible: 'shared',
-        }
-      ],
-      payments: {
-        [defaultMonth]: [
-          {
-            id: 'pay_1',
-            obligationId: 'ob_1',
-            status: 'paid',
-            date: `${defaultMonth}-05`,
-            time: '10:30',
-            paidBy: 'p_1',
-            amount: 1500000,
-            notes: 'Transferencia realizada con éxito',
-            attachment: null,
-          },
-          {
-            id: 'pay_2',
-            obligationId: 'ob_2',
-            status: 'pending',
-            date: '',
-            time: '',
-            paidBy: '',
-            amount: 450000,
-            notes: 'Vence el día 18',
-            attachment: null,
-          },
-          {
-            id: 'pay_3',
-            obligationId: 'ob_3',
-            status: 'paid',
-            date: `${defaultMonth}-02`,
-            time: '16:45',
-            paidBy: 'p_2',
-            amount: 1200000,
-            notes: 'Compras supermercado quincenal',
-            attachment: null,
-          },
-          {
-            id: 'pay_4',
-            obligationId: 'ob_4',
-            status: 'pending',
-            date: '',
-            time: '',
-            paidBy: 'p_1',
-            amount: 680000,
-            notes: 'Cuota mensual bancaria',
-            attachment: null,
-          },
-          {
-            id: 'pay_5',
-            obligationId: 'ob_5',
-            status: 'paid',
-            date: `${defaultMonth}-01`,
-            time: '09:00',
-            paidBy: 'p_1',
-            amount: 800000,
-            notes: 'Ahorro programado',
-            attachment: null,
-          }
-        ]
-      },
+      people: [],
+      obligations: [],
+      payments: {},
+      expenses: {},
+      extraIncome: {},
       savingsPlans: []
     };
   }
@@ -445,201 +64,169 @@ class FinanceApp {
   // Motor Centralizado de Normalización, Migración y Retrocompatibilidad
   normalizeAndMigrateState(rawState) {
     const raw = (rawState && typeof rawState === 'object') ? rawState : {};
-    const defaultMonth = this.getSystemMonth();
+    const today = this.getSystemMonth();
+    const isMonth = m => FamiCore.isMonth(m);
 
-    // 1. Settings (Garantizar householdName, currency y migrar theme -> darkMode)
-    const defaultSettings = {
-      householdName: 'Familia Gómez Rico',
-      currency: '$',
-      darkMode: false
-    };
+    // 1. Configuración (tema oscuro, categorías que cuentan como "necesidad" en la regla 50/30/20)
     const incomingSettings = (raw.settings && typeof raw.settings === 'object') ? raw.settings : {};
-    let isDarkMode = false;
-    if (typeof incomingSettings.darkMode === 'boolean') {
-      isDarkMode = incomingSettings.darkMode;
-    } else if (incomingSettings.theme === 'dark') {
-      isDarkMode = true;
-    }
+    const isDarkMode = typeof incomingSettings.darkMode === 'boolean' ? incomingSettings.darkMode : incomingSettings.theme === 'dark';
     const settings = {
-      ...defaultSettings,
+      householdName: 'Mi Familia',
+      currency: '$',
       ...incomingSettings,
       darkMode: isDarkMode
     };
+    if (!Array.isArray(settings.needsCategories)) settings.needsCategories = FamiCore.NEEDS_DEFAULT.slice();
 
-    // 2. People (Normalizar nombres antiguos, ids, ingresos y colores)
-    let people = Array.isArray(raw.people) && raw.people.length > 0 ? [...raw.people] : [
-      { id: 'p_1', name: 'Alex (Esposo)', income: 4500000, color: '#4F46E5' },
-      { id: 'p_2', name: 'Karen (Esposa)', income: 3200000, color: '#10B981' }
-    ];
-
+    // 2. Integrantes (ids, ingresos, color seguro e historial de ingresos)
     const defaultColors = ['#4F46E5', '#10B981', '#F59E0B', '#EC4899', '#8B5CF6', '#06B6D4'];
-    people = people.map((p, idx) => {
-      const id = p.id || `p_${idx + 1}`;
-      let name = (p.name || `Integrante ${idx + 1}`).trim();
-      if (id === 'p_2' && (name === 'Esposa' || name === 'Karen Rico' || name === 'Karen')) {
-        name = 'Karen (Esposa)';
-      }
-      if (id === 'p_1' && (name === 'Alex Gómez' || name === 'Alex Gomez' || name === 'Alex')) {
-        name = 'Alex (Esposo)';
-      }
-      return {
-        id,
-        name,
+    const people = (Array.isArray(raw.people) ? raw.people : []).filter(p => p && typeof p === 'object').map((p, idx) => {
+      const out = {
+        ...p,
+        id: p.id || `p_${idx + 1}`,
+        name: String(p.name || `Integrante ${idx + 1}`).trim(),
         income: typeof p.income === 'number' && !isNaN(p.income) ? p.income : (parseFloat(p.income) || 0),
-        color: p.color || defaultColors[idx % defaultColors.length]
+        color: safeColor(p.color, defaultColors[idx % defaultColors.length])
       };
+      if (Array.isArray(p.incomeHistory)) {
+        out.incomeHistory = p.incomeHistory
+          .filter(h => h && (isMonth(h.from) || h.from === '0000-00'))
+          .map(h => ({ from: h.from, amount: parseFloat(h.amount) || 0 }))
+          .sort((a, b) => (a.from < b.from ? -1 : 1));
+        if (!out.incomeHistory.length) delete out.incomeHistory;
+      }
+      return out;
     });
+    const personIds = new Set(people.map(p => p.id));
 
-    // 3. Obligations (Garantizar campos requeridos, responsable válido y debtDetails)
-    let obligations = Array.isArray(raw.obligations) ? [...raw.obligations] : [];
-    obligations = obligations.map((ob, idx) => {
+    // 3. Pagos por mes
+    const payments = {};
+    if (raw.payments && typeof raw.payments === 'object') {
+      Object.keys(raw.payments).forEach(m => {
+        if (Array.isArray(raw.payments[m])) payments[m] = raw.payments[m].filter(p => p && typeof p === 'object').map(p => ({ ...p }));
+      });
+    }
+
+    // 4. Obligaciones (campos requeridos, responsable válido, deuda, mes de inicio y día de pago)
+    const obligations = (Array.isArray(raw.obligations) ? raw.obligations : []).filter(o => o && typeof o === 'object').map((ob, idx) => {
       const item = { ...ob };
       if (!item.id) item.id = `ob_${idx + 1}`;
       if (!item.name) item.name = `Obligación ${idx + 1}`;
-      if (!item.category) item.category = 'General';
-      if (!item.type) item.type = 'expense';
+      if (!item.category) item.category = 'Varios';
+      if (!['expense', 'debt', 'savings'].includes(item.type)) item.type = 'expense';
       item.amount = typeof item.amount === 'number' && !isNaN(item.amount) ? item.amount : (parseFloat(item.amount) || 0);
-
-      if (!item.responsible || (item.responsible !== 'shared' && !people.some(p => p.id === item.responsible))) {
-        item.responsible = 'shared';
-      }
-
+      if (!item.responsible || (item.responsible !== 'shared' && !personIds.has(item.responsible))) item.responsible = 'shared';
+      if (item.status !== 'finished') item.status = 'active';
+      if (item.paymentTiming !== 'vencido') item.paymentTiming = 'anticipado';
+      if (!isMonth(item.startMonth)) item.startMonth = FamiCore.inferStartMonth(item.id, payments, today, item.paymentTiming);
+      const due = parseInt(item.dueDay);
+      if (due >= 1 && due <= 31) item.dueDay = due; else delete item.dueDay;
       if (item.type === 'debt') {
         const dd = (item.debtDetails && typeof item.debtDetails === 'object') ? item.debtDetails : {};
         item.debtDetails = {
           purpose: dd.purpose || item.name,
           principal: parseFloat(dd.principal) || item.amount,
           rate: parseFloat(dd.rate) || 0,
-          rateType: dd.rateType || 'EA',
+          rateType: ['EA', 'MV', 'NA'].includes(dd.rateType) ? dd.rateType : 'EA',
           term: parseInt(dd.term) || 12,
-          paidTerms: parseInt(dd.paidTerms) || 0
+          paidTerms: Math.max(0, parseInt(dd.paidTerms) || 0)
         };
+      } else {
+        item.debtDetails = null;
       }
+      if (item.type !== 'savings') delete item.linkedPlanId;
       return item;
     });
 
-    // 4. Payments
-    let payments = (raw.payments && typeof raw.payments === 'object') ? { ...raw.payments } : {};
-
-    // 5. Month & Tab
-    const currentMonth = (typeof raw.currentMonth === 'string' && /^\d{4}-\d{2}$/.test(raw.currentMonth))
-      ? raw.currentMonth
-      : defaultMonth;
-    const currentTab = typeof raw.currentTab === 'string' ? raw.currentTab : 'dashboard';
-
-    // 6. Savings Plans (Retrocompatibilidad total con respaldos antiguos y nuevos)
-    let savingsPlans = [];
-
-    if (Array.isArray(raw.savingsPlans)) {
-      savingsPlans = [...raw.savingsPlans];
-    } else if (raw.savingsPlan && typeof raw.savingsPlan === 'object') {
-      savingsPlans = [raw.savingsPlan];
-    }
-
-    // Si el respaldo no tiene planes pero contiene obligaciones de ahorro (v1 a v3.3), sintetizar un plan adaptado
-    if (savingsPlans.length === 0) {
-      const savingsObligations = obligations.filter(ob => ob.type === 'savings' || ob.category === 'Ahorro e Inversión');
-      if (savingsObligations.length > 0) {
-        savingsObligations.forEach((so, sIdx) => {
-          const annualGoal = (so.amount || 0) * 12;
-          const [curY] = currentMonth.split('-');
-          const startMonth = `${curY}-01`;
-          const endMonth = `${curY}-12`;
-          const targetType = (so.responsible && people.some(p => p.id === so.responsible)) ? so.responsible : 'shared';
-          const targetPerson = people.find(p => p.id === targetType);
-          const targetName = targetType === 'shared' ? 'Familiar (En Conjunto)' : (targetPerson ? targetPerson.name : 'Individual');
-
-          const months = SavingsEngine.generateMonthRange(startMonth, endMonth);
-          const planRes = SavingsEngine.generatePlan(annualGoal, months, 'uniform', 0, people, targetType);
-
-          if (planRes.valid && planRes.schedule) {
-            planRes.schedule.forEach(row => {
-              const mPayments = payments[row.month];
-              if (Array.isArray(mPayments)) {
-                const payItem = mPayments.find(p => p.obligationId === so.id && p.status === 'paid');
-                if (payItem) {
-                  row.real = parseFloat(payItem.amount) || 0;
-                  row.realNotes = payItem.notes || '';
-                }
-              }
-            });
+    // 5. Gastos variables e ingresos extra por mes
+    const perMonthList = (src) => {
+      const out = {};
+      if (src && typeof src === 'object') {
+        Object.keys(src).forEach(m => {
+          if (isMonth(m) && Array.isArray(src[m])) {
+            const list = src[m].filter(x => x && typeof x === 'object' && x.id).map(x => ({ ...x, amount: parseFloat(x.amount) || 0 }));
+            if (list.length) out[m] = list;
           }
-
-          savingsPlans.push({
-            id: `sp_migrated_${so.id || sIdx}`,
-            name: so.name || 'Meta de Ahorro Familiar',
-            targetType,
-            targetName,
-            goal: annualGoal,
-            startMonth,
-            endMonth,
-            method: 'uniform',
-            firstPayment: 0,
-            active: sIdx === 0,
-            schedule: planRes.valid ? planRes.schedule : []
-          });
         });
       }
+      return out;
+    };
+    const expenses = perMonthList(raw.expenses);
+    const extraIncome = perMonthList(raw.extraIncome);
+
+    // 6. Mes y pestaña visibles
+    const currentMonth = isMonth(raw.currentMonth) ? raw.currentMonth : today;
+    const currentTab = typeof raw.currentTab === 'string' ? raw.currentTab : 'dashboard';
+
+    // 7. Metas de ahorro (retrocompatibilidad con respaldos antiguos)
+    let savingsPlans = [];
+    if (Array.isArray(raw.savingsPlans)) savingsPlans = raw.savingsPlans.filter(p => p && typeof p === 'object');
+    else if (raw.savingsPlan && typeof raw.savingsPlan === 'object') savingsPlans = [raw.savingsPlan];
+
+    // Respaldos v1 a v3.3 sin planes pero con obligaciones de ahorro: se sintetiza un plan anual por cada una
+    if (savingsPlans.length === 0 && !Array.isArray(raw.savingsPlans)) {
+      obligations.filter(ob => ob.type === 'savings').forEach((so, sIdx) => {
+        const [curY] = currentMonth.split('-');
+        const targetType = personIds.has(so.responsible) ? so.responsible : 'shared';
+        const months = SavingsEngine.generateMonthRange(`${curY}-01`, `${curY}-12`);
+        const planRes = SavingsEngine.generatePlan((so.amount || 0) * 12, months, 'uniform', 0, people, targetType);
+        if (planRes.valid) {
+          planRes.schedule.forEach(row => {
+            const payItem = (payments[row.month] || []).find(p => p.obligationId === so.id && p.status === 'paid');
+            if (payItem) { row.real = parseFloat(payItem.amount) || 0; row.realNotes = payItem.notes || ''; }
+          });
+        }
+        savingsPlans.push({
+          id: `sp_migrated_${so.id || sIdx}`, name: so.name || 'Meta de Ahorro Familiar', targetType,
+          goal: (so.amount || 0) * 12, startMonth: `${curY}-01`, endMonth: `${curY}-12`, method: 'uniform',
+          firstPayment: 0, active: sIdx === 0, schedule: planRes.valid ? planRes.schedule : []
+        });
+      });
     }
 
-    // Normalizar cada plan
     savingsPlans = savingsPlans.map((plan, pIdx) => {
       const p = { ...plan };
       if (!p.id) p.id = `sp_${Date.now()}_${pIdx}`;
+      if (!p.targetType || (p.targetType !== 'shared' && !personIds.has(p.targetType))) p.targetType = 'shared';
       if (!p.name) p.name = p.targetType === 'shared' ? 'Meta de Ahorro Familiar' : 'Meta de Ahorro Individual';
-
-      if (!p.targetType || (p.targetType !== 'shared' && !people.some(per => per.id === p.targetType))) {
-        p.targetType = 'shared';
-      }
-
-      if (p.targetType === 'shared') {
-        p.targetName = 'Familiar (En Conjunto)';
-      } else {
-        const found = people.find(per => per.id === p.targetType);
-        p.targetName = found ? found.name : 'Individual';
-      }
-
+      const found = people.find(per => per.id === p.targetType);
+      p.targetName = p.targetType === 'shared' ? 'Familiar (En Conjunto)' : (found ? found.name : 'Individual');
       p.goal = typeof p.goal === 'number' && !isNaN(p.goal) ? p.goal : (parseFloat(p.goal) || 0);
       const [curY] = currentMonth.split('-');
-      if (!p.startMonth || typeof p.startMonth !== 'string') p.startMonth = `${curY}-01`;
-      if (!p.endMonth || typeof p.endMonth !== 'string') p.endMonth = `${curY}-12`;
-      if (!p.method || !['uniform', 'arithmetic_inc', 'arithmetic_dec'].includes(p.method)) p.method = 'uniform';
+      if (!isMonth(p.startMonth)) p.startMonth = `${curY}-01`;
+      if (!isMonth(p.endMonth)) p.endMonth = `${curY}-12`;
+      if (!['uniform', 'arithmetic_inc', 'arithmetic_dec'].includes(p.method)) p.method = 'uniform';
       p.firstPayment = parseFloat(p.firstPayment) || 0;
 
-      // Normalizar schedule
       if (!Array.isArray(p.schedule) || p.schedule.length === 0) {
-        if (p.goal > 0 && p.startMonth <= p.endMonth) {
-          const months = SavingsEngine.generateMonthRange(p.startMonth, p.endMonth);
-          const gen = SavingsEngine.generatePlan(p.goal, months, p.method, p.firstPayment, people, p.targetType);
-          p.schedule = gen.valid ? gen.schedule : [];
-        } else {
-          p.schedule = [];
-        }
+        const gen = (p.goal > 0 && p.startMonth <= p.endMonth)
+          ? SavingsEngine.generatePlan(p.goal, SavingsEngine.generateMonthRange(p.startMonth, p.endMonth), p.method, p.firstPayment, people, p.targetType)
+          : { valid: false };
+        p.schedule = gen.valid ? gen.schedule : [];
       } else {
-        p.schedule = p.schedule.map(row => {
-          let contributions = Array.isArray(row.contributions) ? row.contributions : null;
-          // Compatibilidad con versiones previas que guardaban alexAmount / karenAmount
-          if (!contributions && (row.alexAmount !== undefined || row.karenAmount !== undefined)) {
-            contributions = [parseFloat(row.alexAmount) || 0, parseFloat(row.karenAmount) || 0];
-          }
-          if (!contributions || contributions.length !== people.length) {
-            if (p.targetType === 'shared') {
-              const ratios = SavingsEngine.calculateIncomeRatios(people);
-              const q = row.planned || 0;
-              contributions = ratios.map((r, ri) => {
-                if (ri === ratios.length - 1) {
-                  const othersSum = ratios.slice(0, ri).reduce((s, r2) => s + Math.round(q * r2), 0);
-                  return Math.round(q) - othersSum;
-                }
-                return Math.round(q * r);
-              });
-            } else {
-              contributions = people.map(per => per.id === p.targetType ? (row.planned || 0) : 0);
+        p.schedule = p.schedule.filter(r => r && typeof r === 'object').map(row => {
+          const planned = parseFloat(row.planned) || 0;
+          let contributions = null;
+          if (row.contributions && typeof row.contributions === 'object' && !Array.isArray(row.contributions)) {
+            // Formato nuevo { idPersona: monto }: válido si corresponde exactamente a los integrantes actuales
+            const keys = Object.keys(row.contributions);
+            if (keys.length === people.length && keys.every(k => personIds.has(k))) {
+              contributions = {};
+              keys.forEach(k => { contributions[k] = parseFloat(row.contributions[k]) || 0; });
+            }
+          } else {
+            // Formatos antiguos por posición: lista o alexAmount / karenAmount
+            let arr = Array.isArray(row.contributions) ? row.contributions : null;
+            if (!arr && (row.alexAmount !== undefined || row.karenAmount !== undefined)) arr = [parseFloat(row.alexAmount) || 0, parseFloat(row.karenAmount) || 0];
+            if (arr && arr.length === people.length) {
+              contributions = {};
+              people.forEach((per, i) => { contributions[per.id] = parseFloat(arr[i]) || 0; });
             }
           }
+          if (!contributions) contributions = SavingsEngine.splitContribution(planned, people, p.targetType);
           return {
-            month: row.month || currentMonth,
-            planned: parseFloat(row.planned) || 0,
+            month: isMonth(row.month) ? row.month : currentMonth,
+            planned,
             contributions,
             accumulated: parseFloat(row.accumulated) || 0,
             real: parseFloat(row.real) || 0,
@@ -647,31 +234,19 @@ class FinanceApp {
           };
         });
       }
-
       p.active = Boolean(p.active);
       return p;
     });
 
     if (savingsPlans.length > 0) {
       const activeIdx = savingsPlans.findIndex(p => p.active);
-      if (activeIdx === -1) {
-        savingsPlans[0].active = true;
-      } else {
-        savingsPlans.forEach((p, i) => {
-          p.active = (i === activeIdx);
-        });
-      }
+      savingsPlans.forEach((p, i) => { p.active = (i === (activeIdx === -1 ? 0 : activeIdx)); });
     }
+    // Vínculo obligación de ahorro -> meta: si la meta ya no existe, se quita
+    const planIds = new Set(savingsPlans.map(p => p.id));
+    obligations.forEach(o => { if (o.linkedPlanId && !planIds.has(o.linkedPlanId)) delete o.linkedPlanId; });
 
-    return {
-      settings,
-      people,
-      obligations,
-      payments,
-      savingsPlans,
-      currentMonth,
-      currentTab
-    };
+    return { settings, people, obligations, payments, expenses, extraIncome, savingsPlans, currentMonth, currentTab };
   }
 
   getSystemMonth() {
@@ -686,7 +261,7 @@ class FinanceApp {
       localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this.state));
     } catch (e) {
       console.error('Error al guardar datos:', e);
-      alert('Atención: El almacenamiento local está lleno. Libere espacio o descargue una copia de seguridad.' +
+      this.alertDialog('Atención: El almacenamiento local está lleno. Libere espacio o descargue una copia de seguridad.' +
         (window.FamiCloud && window.FamiCloud.isConfigured() ? '\nSe intentará subir los comprobantes a la nube para liberar espacio.' : ''));
     }
     // Sincronización en la nube (js/cloud-sync.js). Se ejecuta aunque falle el guardado local.
@@ -696,6 +271,7 @@ class FinanceApp {
   init() {
     this.applyTheme(this.state.settings.darkMode);
     this.setupEventListeners();
+    this.setupKeyboard();
     this.ensurePaymentsForCurrentMonth();
     this.renderCurrentMonthDisplay();
     this.render();
@@ -772,7 +348,7 @@ class FinanceApp {
     this.state.currentTab = tabId;
     const fab = document.querySelector('.fab');
     if (fab) {
-      const fabLabel = tabId === 'people' ? 'Agregar integrante' : 'Agregar obligación';
+      const fabLabel = tabId === 'people' ? 'Agregar integrante' : (tabId === 'payments' ? 'Agregar gasto variable' : 'Agregar obligación');
       fab.title = fabLabel;
       fab.setAttribute('aria-label', fabLabel);
       fab.style.display = (tabId === 'settings' || tabId === 'stats' || tabId === 'savings') ? 'none' : '';
@@ -800,6 +376,9 @@ class FinanceApp {
       case 'people':
         this.openPersonModal();
         break;
+      case 'payments':
+        this.openExpenseModal();
+        break;
       case 'obligations':
         this.openObligationModal();
         break;
@@ -824,8 +403,25 @@ class FinanceApp {
     this.render();
   }
 
+  /** Vuelve al mes actual. */
+  goToToday() {
+    this.state.currentMonth = this.getTodayMonth();
+    this.ensurePaymentsForCurrentMonth();
+    this.renderCurrentMonthDisplay();
+    this.render();
+  }
+
   renderCurrentMonthDisplay() {
     const formatted = this.formatMonthDisplay(this.state.currentMonth);
+    const dashLbl = document.getElementById('dash-month-label');
+    if (dashLbl) dashLbl.textContent = formatted;
+    const isToday = this.state.currentMonth === this.getTodayMonth();
+    document.querySelectorAll('.month-today-btn').forEach(b => { b.hidden = isToday; });
+    const pill = document.getElementById('current-month-display');
+    if (pill) {
+      pill.classList.toggle('month-pill-other', !isToday);
+      pill.title = isToday ? 'Mes actual' : 'Está viendo otro mes. Toque para volver al mes actual.';
+    }
     const el = document.getElementById('current-month-display');
     if (el) el.textContent = formatted;
     const lbl = document.getElementById('payments-month-label');
@@ -867,7 +463,7 @@ class FinanceApp {
       if (window.FamiCloud && window.FamiCloud.isConfigured() && window.FamiCloud.hasPendingChanges()) {
         this.showToast('Guardando cambios pendientes antes de actualizar...', 'info');
         const r = await window.FamiCloud.saveNow();
-        if (!r.ok && !confirm('No se pudieron subir los cambios pendientes (' + r.message + ').\nQuedan guardados en este dispositivo. ¿Actualizar de todas formas?')) {
+        if (!r.ok && !(await this.confirmDialog('No se pudieron subir los cambios pendientes (' + r.message + ').\nQuedan guardados en este dispositivo. ¿Actualizar de todas formas?', { title: 'Actualizar', confirmText: 'Actualizar' }))) {
           if (btn) { btn.disabled = false; btn.textContent = 'Actualizar a la última versión'; }
           return;
         }
@@ -935,8 +531,8 @@ class FinanceApp {
     return String(month) < actual;
   }
 
-  /** Muestra un aviso breve en pantalla. tipo: 'ok' | 'error' | 'info' */
-  showToast(message, tipo = 'info', ms = 3500) {
+  /** Muestra un aviso breve en pantalla. tipo: 'ok' | 'error' | 'info'. action opcional: { label, fn } (p. ej. "Deshacer"). */
+  showToast(message, tipo = 'info', ms = 3500, action = null) {
     let box = document.getElementById('toast-container');
     if (!box) {
       box = document.createElement('div');
@@ -947,9 +543,104 @@ class FinanceApp {
     }
     const t = document.createElement('div');
     t.className = `toast toast-${tipo}`;
-    t.textContent = message;
+    const txt = document.createElement('span');
+    txt.textContent = message;
+    t.appendChild(txt);
+    const hide = () => { t.classList.add('toast-hide'); setTimeout(() => t.remove(), 400); };
+    if (action && typeof action.fn === 'function') {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'toast-action';
+      b.textContent = action.label || 'Aceptar';
+      b.addEventListener('click', () => { hide(); action.fn(); });
+      t.appendChild(b);
+    }
     box.appendChild(t);
-    setTimeout(() => { t.classList.add('toast-hide'); setTimeout(() => t.remove(), 400); }, ms);
+    setTimeout(hide, ms);
+  }
+
+  /**
+   * Ventana de confirmación propia (reemplaza confirm/alert del navegador).
+   * Devuelve una promesa: true = botón principal, false = botón secundario, null = cerrada con Esc o la X.
+   * opts: { title, confirmText, cancelText, danger, alertOnly }
+   */
+  confirmDialog(message, opts = {}) {
+    return new Promise(resolve => {
+      const prevFocus = document.activeElement;
+      const overlay = document.createElement('div');
+      overlay.className = 'modal-overlay active app-dialog';
+      overlay.setAttribute('role', 'alertdialog');
+      overlay.setAttribute('aria-modal', 'true');
+      overlay.innerHTML = `
+        <div class="modal-card app-dialog-card">
+          <div class="modal-header"><h3 class="app-dialog-title"></h3>
+            <button type="button" class="icon-btn modal-close" aria-label="Cerrar" data-r="null">&times;</button></div>
+          <div class="app-dialog-msg"></div>
+          <div class="modal-footer">
+            ${opts.alertOnly ? '' : '<button type="button" class="btn btn-secondary" data-r="false"></button>'}
+            <button type="button" class="btn ${opts.danger ? 'btn-danger' : 'btn-primary'}" data-r="true"></button>
+          </div>
+        </div>`;
+      overlay.querySelector('.app-dialog-title').textContent = opts.title || (opts.alertOnly ? 'Aviso' : 'Confirmar');
+      overlay.querySelector('.app-dialog-msg').textContent = message;
+      overlay.querySelector('[data-r="true"]').textContent = opts.confirmText || (opts.alertOnly ? 'Entendido' : 'Aceptar');
+      const cancelBtn = overlay.querySelector('[data-r="false"]');
+      if (cancelBtn) cancelBtn.textContent = opts.cancelText || 'Cancelar';
+      const finish = (val) => {
+        overlay.remove();
+        if (prevFocus && prevFocus.focus) try { prevFocus.focus(); } catch (e) { /* elemento ya no existe */ }
+        resolve(opts.alertOnly ? true : val);
+      };
+      overlay.addEventListener('click', ev => {
+        const b = ev.target.closest('[data-r]');
+        if (b) finish(b.dataset.r === 'true' ? true : b.dataset.r === 'false' ? false : null);
+        else if (ev.target === overlay) finish(null);
+      });
+      overlay._dialogClose = () => finish(null);
+      document.body.appendChild(overlay);
+      overlay.querySelector('[data-r="true"]').focus();
+    });
+  }
+
+  /** Aviso con un solo botón (reemplaza alert). */
+  alertDialog(message, title = 'Aviso') {
+    return this.confirmDialog(message, { title, alertOnly: true });
+  }
+
+  /** Abre una ventana modal y lleva el foco al primer campo (accesibilidad con teclado). */
+  openModal(modalId) {
+    const m = document.getElementById(modalId);
+    if (!m) return;
+    this._modalReturnFocus = document.activeElement;
+    m.classList.add('active');
+    m.setAttribute('role', 'dialog');
+    m.setAttribute('aria-modal', 'true');
+    setTimeout(() => {
+      const first = m.querySelector('input:not([type=hidden]):not([disabled]), select, textarea, button:not(.modal-close)');
+      if (first) try { first.focus({ preventScroll: true }); } catch (e) { first.focus(); }
+    }, 30);
+  }
+
+  /** Esc cierra la ventana activa y Tab no se sale de ella. */
+  setupKeyboard() {
+    document.addEventListener('keydown', ev => {
+      const actives = [...document.querySelectorAll('.modal-overlay.active')];
+      const top = actives[actives.length - 1];
+      if (!top) return;
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        if (top._dialogClose) top._dialogClose();
+        else this.closeModal(top.id);
+      } else if (ev.key === 'Tab') {
+        const f = [...top.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+          .filter(el => el.offsetParent !== null);
+        if (!f.length) return;
+        const first = f[0], last = f[f.length - 1];
+        if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+        else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+        else if (!top.contains(document.activeElement)) { ev.preventDefault(); first.focus(); }
+      }
+    });
   }
 
   /**
@@ -971,45 +662,86 @@ class FinanceApp {
   }
 
   /** Marca un pago pendiente como pagado hoy reutilizando el formulario completo (misma lógica de guardado). */
+  /**
+   * "Marcar pagado" desde las listas: un solo toque, sin confirmaciones dobles.
+   * Si la obligación es compartida y no se sabe quién pagó, abre el formulario para elegirlo
+   * (se necesita para la liquidación de "quién le debe a quién").
+   */
   quickPay(paymentId) {
-    const pay = (this.state.payments[this.state.currentMonth] || []).find(p => p.id === paymentId);
+    const month = this.state.currentMonth;
+    const pay = (this.state.payments[month] || []).find(p => p.id === paymentId);
     if (!pay) return;
     const ob = this.state.obligations.find(o => o.id === pay.obligationId);
-    if (!confirm(`¿Marcar "${ob ? ob.name : 'este pago'}" como pagado hoy por ${this.formatMoney(pay.amount)}?`)) return;
-    this.openPaymentModal(paymentId);
-    const paidBy = document.getElementById('pay-paid-by');
-    if (paidBy && !paidBy.value && ob && ob.responsible && ob.responsible !== 'shared') paidBy.value = ob.responsible;
-    const status = document.getElementById('pay-status');
-    if (status) {
-      status.value = 'paid';
-      status.dispatchEvent(new Event('change'));
+    const payer = pay.paidBy || (ob && ob.responsible !== 'shared' ? ob.responsible : '') || (this.state.people.length === 1 ? this.state.people[0].id : '');
+    if (!payer) {
+      this.openPaymentModal(paymentId);
+      document.getElementById('pay-status').value = 'paid';
+      this.showToast('Elija quién pagó y guarde.', 'info');
+      document.getElementById('pay-paid-by')?.focus();
+      return;
     }
-    const form = document.querySelector('#modal-payment form');
-    if (form && form.reportValidity()) {
-      form.requestSubmit();
-      const ya = Object.values(this.state.payments).flat().find(p => p.id === paymentId);
-      if (ya && ya.status === 'paid') this.showToast('Pago registrado.', 'ok');
-      else this.closeModal('modal-payment');
-    }
+    const now = new Date();
+    const before = { ...pay };
+    const res = this.applyPaymentChange(month, paymentId, {
+      status: 'paid', date: FamiCore.todayDate(now), time: now.toTimeString().slice(0, 5), paidBy: payer
+    });
+    if (!res) return;
+    this.saveState();
+    this.render();
+    this.showToast(`Pagado: ${ob ? ob.name : 'obligación'} por ${this.formatMoney(pay.amount)}.`, 'ok', 6000, {
+      label: 'Deshacer',
+      fn: () => {
+        // Se revierte el pago: vuelve a pendiente (y se deshacen cuota de deuda y ahorro vinculado)
+        const loc = res.month;
+        this.applyPaymentChange(loc, paymentId, { status: 'pending', date: '', time: '', paidBy: before.paidBy || '' }, month);
+        this.saveState();
+        this.render();
+      }
+    });
   }
 
-  // Cálculos Financieros Generales
-  getTotalIncome() {
-    return this.state.people.reduce((acc, p) => acc + (parseFloat(p.income) || 0), 0);
+  // Cálculos Financieros Generales (siempre referidos a un mes: el visible si no se indica)
+
+  /** Ingreso base de una persona en el mes (respeta su historial de cambios de ingreso). */
+  getPersonIncome(person, month = this.state.currentMonth) {
+    return FamiCore.incomeForMonth(person, month);
   }
 
-  getPersonSharePercentage(personId) {
-    const total = this.getTotalIncome();
-    if (total === 0) return 0;
-    const person = this.state.people.find(p => p.id === personId);
-    return person ? ((parseFloat(person.income) || 0) / total) * 100 : 0;
+  /** Ingresos extra del mes (primas, bonos, ventas...). */
+  getExtraIncomeTotal(month = this.state.currentMonth) {
+    return ((this.state.extraIncome || {})[month] || []).reduce((s, x) => s + (parseFloat(x.amount) || 0), 0);
   }
 
-  calculateFinancialHealth() {
-    const totalIncome = this.getTotalIncome();
-    const currentMonthPayments = this.state.payments[this.state.currentMonth] || [];
+  /** Ingreso total del mes: ingresos base de cada integrante + ingresos extra. */
+  getTotalIncome(month = this.state.currentMonth, includeExtra = true) {
+    const base = this.state.people.reduce((acc, p) => acc + this.getPersonIncome(p, month), 0);
+    return base + (includeExtra ? this.getExtraIncomeTotal(month) : 0);
+  }
 
-    let totalExpenses = 0;
+  /** % de participación de una persona (sobre ingresos base, sin extras) en el mes. */
+  getPersonSharePercentage(personId, month = this.state.currentMonth) {
+    return (FamiCore.ratiosForMonth(this.state.people, month)[personId] || 0) * 100;
+  }
+
+  /** Obligaciones que cuentan en el presupuesto de un mes (desde su inicio y hasta que finalizaron). */
+  getActiveObligations(month = this.state.currentMonth) {
+    return this.state.obligations.filter(ob => FamiCore.isObligationActiveInMonth(ob, month));
+  }
+
+  getMonthExpenses(month = this.state.currentMonth) {
+    return (this.state.expenses || {})[month] || [];
+  }
+
+  isNeedCategory(category) {
+    const needs = this.state.settings.needsCategories || FamiCore.NEEDS_DEFAULT;
+    return needs.includes(category);
+  }
+
+  calculateFinancialHealth(month = this.state.currentMonth) {
+    const totalIncome = this.getTotalIncome(month);
+    const extraIncome = this.getExtraIncomeTotal(month);
+
+    let fixedExpenses = 0;
     let totalSavings = 0;
     let totalDebts = 0;
     let needsExpenses = 0;
@@ -1020,42 +752,49 @@ class FinanceApp {
     let monthlyCashflowLiberated = 0;
     const finishedDebtsList = [];
 
+    // Deudas ya canceladas (para el reconocimiento del asesor)
     this.state.obligations.forEach(ob => {
-      const amount = parseFloat(ob.amount) || 0;
-      
-      if (ob.status === 'finished') {
-        if (ob.type === 'debt') {
-          totalFinishedDebts++;
-          const principal = ob.debtDetails?.principal || 0;
-          totalFinishedDebtAmount += (principal > 0 ? principal : amount);
-          monthlyCashflowLiberated += amount;
-          finishedDebtsList.push(ob);
-        }
-        return; // Skip from active budget calculations
+      if (ob.status === 'finished' && ob.type === 'debt') {
+        const amount = parseFloat(ob.amount) || 0;
+        totalFinishedDebts++;
+        const principal = ob.debtDetails?.principal || 0;
+        totalFinishedDebtAmount += (principal > 0 ? principal : amount);
+        monthlyCashflowLiberated += amount;
+        finishedDebtsList.push(ob);
       }
+    });
 
+    // Presupuesto del mes: solo obligaciones vigentes en ese mes
+    this.getActiveObligations(month).forEach(ob => {
+      const amount = parseFloat(ob.amount) || 0;
       if (ob.type === 'savings') {
         totalSavings += amount;
       } else if (ob.type === 'debt') {
         totalDebts += amount;
       } else {
-        totalExpenses += amount;
-        if (['Vivienda', 'Servicios Públicos', 'Alimentación y Mercado', 'Salud y Medicina', 'Transporte', 'Seguros'].includes(ob.category)) {
-          needsExpenses += amount;
-        } else {
-          wantsExpenses += amount;
-        }
+        fixedExpenses += amount;
+        if (this.isNeedCategory(ob.category)) needsExpenses += amount; else wantsExpenses += amount;
       }
     });
 
+    // Gastos variables del mes (mercado extra, gastos del día a día)
+    let variableExpenses = 0;
+    this.getMonthExpenses(month).forEach(ex => {
+      const amount = parseFloat(ex.amount) || 0;
+      variableExpenses += amount;
+      if (this.isNeedCategory(ex.category)) needsExpenses += amount; else wantsExpenses += amount;
+    });
+
+    const totalExpenses = fixedExpenses + variableExpenses;
     const totalOutflow = totalExpenses + totalDebts + totalSavings;
     const remaining = totalIncome - totalOutflow;
 
-    const dtiRatio = totalIncome > 0 ? (totalDebts / totalIncome) * 100 : 0;
-    const savingsRatio = totalIncome > 0 ? (totalSavings / totalIncome) * 100 : 0;
-    const needsRatio = totalIncome > 0 ? (needsExpenses / totalIncome) * 100 : 0;
-    const wantsRatio = totalIncome > 0 ? (wantsExpenses / totalIncome) * 100 : 0;
-    const savingsAndDebtsRatio = totalIncome > 0 ? ((totalSavings + totalDebts) / totalIncome) * 100 : 0;
+    const pct = v => (totalIncome > 0 ? (v / totalIncome) * 100 : 0);
+    const dtiRatio = pct(totalDebts);
+    const savingsRatio = pct(totalSavings);
+    const needsRatio = pct(needsExpenses);
+    const wantsRatio = pct(wantsExpenses);
+    const savingsAndDebtsRatio = pct(totalSavings + totalDebts);
 
     let statusText = 'Saludable';
     let statusClass = 'badge-paid';
@@ -1068,11 +807,11 @@ class FinanceApp {
     } else if (remaining < 0) {
       statusText = 'Déficit';
       statusClass = 'badge-expense';
-      statusDesc = 'Los compromisos mensuales superan los ingresos totales.';
-    } else if (dtiRatio > 35) {
+      statusDesc = 'Los compromisos del mes superan los ingresos.';
+    } else if (dtiRatio > 30) {
       statusText = 'Alerta de Deuda';
       statusClass = 'badge-pending';
-      statusDesc = 'El porcentaje de deudas supera el límite prudencial (30%).';
+      statusDesc = `Las deudas consumen el ${dtiRatio.toFixed(1)}% de los ingresos; lo prudente es máximo 30%.`;
     } else if (savingsRatio < 10) {
       statusText = 'Ajustado';
       statusClass = 'badge-pending';
@@ -1080,7 +819,11 @@ class FinanceApp {
     }
 
     return {
+      month,
       totalIncome,
+      extraIncome,
+      fixedExpenses,
+      variableExpenses,
       totalExpenses,
       totalSavings,
       totalDebts,
@@ -1221,40 +964,46 @@ class FinanceApp {
     return monthStr;
   }
 
+  /**
+   * Prepara la hoja de pagos del mes visible:
+   * - crea el pendiente de cada obligación que aplica en ese mes (desde su mes de inicio, sin finalizar);
+   * - quita pendientes que ya no aplican (obligación finalizada, eliminada o que aún no había empezado);
+   * - mantiene el monto y el responsable de los pendientes automáticos al día con la obligación.
+   * Solo guarda (y sube a la nube) si algo cambió: navegar por meses ya no genera cambios falsos.
+   */
   ensurePaymentsForCurrentMonth() {
     const month = this.state.currentMonth;
-    if (!this.state.payments[month]) {
-      this.state.payments[month] = [];
-    }
+    const original = this.state.payments[month];
+    const before = JSON.stringify(original || null);
+    let list = (original || []).map(p => ({ ...p }));
+    const obById = {};
+    this.state.obligations.forEach(o => { obById[o.id] = o; });
 
-    let currentMonthPayments = this.state.payments[month];
-
-    // Remove pending payments for obligations that are now finished
-    currentMonthPayments = currentMonthPayments.filter(p => {
-      if (p.status !== 'pending') return true; // keep paid ones
-      const ob = this.state.obligations.find(o => o.id === p.obligationId);
-      if (ob && ob.status === 'finished') return false; // remove pending for finished
+    list = list.filter(p => {
+      if (p.status !== 'pending') return true; // los pagos realizados nunca se tocan
+      const ob = obById[p.obligationId];
+      if (!ob) return !FamiCore.isUntouchedPending(p);
+      if (ob.status === 'finished') return false;
+      const target = this.getTargetMonth(month, ob.paymentTiming);
+      if (!FamiCore.isObligationActiveInMonth(ob, target)) return !FamiCore.isUntouchedPending(p);
       return true;
     });
 
     this.state.obligations.forEach(ob => {
-      if (ob.status === 'finished') return; // Do not create new payments for finished obligations
+      if (ob.status === 'finished') return;
+      const targetMonth = this.getTargetMonth(month, ob.paymentTiming);
+      if (!FamiCore.isObligationActiveInMonth(ob, targetMonth)) return;
 
-      const targetMonth = this.getTargetMonth(month, ob.paymentTiming || 'anticipado');
-      const targetPayments = this.state.payments[targetMonth] || [];
-      const hasPaidInTargetMonth = targetPayments.some(p => p.obligationId === ob.id && p.status === 'paid');
-
-      if (hasPaidInTargetMonth) {
-        // If the target month's bill is already paid, we don't need a pending item in the current month view
-        const pendingIdx = currentMonthPayments.findIndex(p => p.obligationId === ob.id && p.status === 'pending');
-        if (pendingIdx !== -1) currentMonthPayments.splice(pendingIdx, 1);
+      const targetPayments = targetMonth === month ? list : (this.state.payments[targetMonth] || []);
+      if (targetPayments.some(p => p.obligationId === ob.id && p.status === 'paid')) {
+        // La cuota de ese periodo ya está pagada: no hace falta un pendiente en el mes visible
+        list = list.filter(p => !(p.obligationId === ob.id && p.status === 'pending'));
         return;
       }
 
-      // If not paid in target month, ensure a pending item exists in current month view so user can pay it
-      const existsInCurrent = currentMonthPayments.some(p => p.obligationId === ob.id);
-      if (!existsInCurrent) {
-        currentMonthPayments.push({
+      const existing = list.find(p => p.obligationId === ob.id);
+      if (!existing) {
+        list.push({
           // Id determinístico: dos dispositivos que abren el mismo mes generan el mismo registro pendiente
           id: `pay_${month}_${ob.id}`,
           obligationId: ob.id,
@@ -1266,11 +1015,18 @@ class FinanceApp {
           notes: '',
           attachment: null,
         });
+      } else if (existing.status === 'pending' && !existing.amountEdited) {
+        // Pendiente automático: refleja el monto y responsable vigentes de la obligación
+        existing.amount = ob.amount;
+        if (!existing.date) existing.paidBy = ob.responsible === 'shared' ? (existing.paidBy || '') : ob.responsible;
       }
     });
 
-    this.state.payments[month] = currentMonthPayments;
-    this.saveState();
+    if (list.length === 0 && !original) return;
+    if (JSON.stringify(list) !== before) {
+      this.state.payments[month] = list;
+      this.saveState();
+    }
   }
 
   // Renderizado Principal
@@ -1283,6 +1039,34 @@ class FinanceApp {
     this.renderAdvisorAndStats();
     this.renderSettings();
     this.renderSavings();
+    this.renderExpenses();
+    this.renderExtraIncome();
+    this.renderSettlement();
+    this.renderDueAlert();
+    if (this.state.currentTab === 'stats') this.renderAnnualSummary();
+  }
+
+  /** Guía de primer uso: aparece hasta que el hogar tenga integrantes, obligaciones y un primer pago. */
+  renderOnboarding() {
+    const box = document.getElementById('dash-onboarding');
+    if (!box) return;
+    const hasPeople = this.state.people.length > 0;
+    const hasObs = this.state.obligations.length > 0;
+    const hasPay = Object.values(this.state.payments).flat().some(p => p && p.status === 'paid');
+    if (hasPeople && hasObs && hasPay) { box.innerHTML = ''; return; }
+    const step = (done, text, btn) => `<li class="${done ? 'done' : ''}">${text} ${!done && btn ? btn : ''}</li>`;
+    const cloudOff = !(window.FamiCloud && window.FamiCloud.isConfigured());
+    box.innerHTML = `
+      <div class="content-card onboarding-card margin-bottom">
+        <div class="card-header"><h3>👋 Bienvenido a FAMIFINANZAS</h3></div>
+        <p class="card-text">Tres pasos para empezar${cloudOff ? '. Si su familia ya usa la app, ingrese con su correo para cargar sus datos' : ''}:</p>
+        <ol class="onboarding-steps">
+          ${step(hasPeople, 'Agregue los integrantes del hogar y su ingreso mensual.', `<button class="btn btn-primary btn-xs" onclick="app.switchTab('people'); app.openPersonModal()">Agregar integrante</button>`)}
+          ${step(hasObs, 'Registre las obligaciones del mes (arriendo, servicios, créditos, ahorro).', `<button class="btn btn-primary btn-xs" onclick="app.switchTab('obligations'); app.openObligationModal()">Agregar obligación</button>`)}
+          ${step(hasPay, 'Marque los pagos a medida que los haga (con comprobante si quiere).', '')}
+        </ol>
+        ${cloudOff ? `<p class="card-text" style="margin-top:0.75rem;"><button class="btn btn-secondary btn-xs" onclick="FamiCloud.showGate('form')">Ingresar con mi correo</button></p>` : ''}
+      </div>`;
   }
 
   renderDashboard() {
@@ -1304,6 +1088,11 @@ class FinanceApp {
     }
     if (elSavings) elSavings.textContent = this.formatMoney(calcs.totalSavings);
     if (elDebts) elDebts.textContent = this.formatMoney(calcs.totalDebts);
+    const incSub = document.getElementById('dash-income-sub');
+    if (incSub) incSub.textContent = calcs.extraIncome ? `Incluye extras: ${this.formatMoney(calcs.extraIncome)}` : '';
+    const expSub = document.getElementById('dash-expenses-sub');
+    if (expSub) expSub.textContent = calcs.variableExpenses ? `Fijos ${this.formatMoney(calcs.fixedExpenses)} + variables ${this.formatMoney(calcs.variableExpenses)}` : '';
+    this.renderOnboarding();
 
     // Avance de pagos del mes (barra del resumen principal)
     const mesPagos = this.state.payments[this.state.currentMonth] || [];
@@ -1315,7 +1104,8 @@ class FinanceApp {
     if (bar) bar.style.width = `${pctPagado.toFixed(1)}%`;
     if (barText) {
       const pendientes = mesPagos.filter(p => p.status !== 'paid').length;
-      barText.textContent = `Pagado ${this.formatMoney(pagadoMes)} de ${this.formatMoney(totalMes)} (${Math.round(pctPagado)}%)` +
+      barText.textContent = mesPagos.length === 0 ? 'Sin obligaciones para este mes.' :
+        `Pagado ${this.formatMoney(pagadoMes)} de ${this.formatMoney(totalMes)} (${Math.round(pctPagado)}%)` +
         (pendientes ? ` · ${pendientes} pendiente${pendientes === 1 ? '' : 's'}` : ' · todo pagado');
     }
 
@@ -1336,11 +1126,11 @@ class FinanceApp {
           return `
             <div class="person-income-row">
               <div style="display: flex; align-items: center; gap: 0.6rem;">
-                <span style="width: 12px; height: 12px; border-radius: 50%; background-color: ${p.color};"></span>
+                <span style="width: 12px; height: 12px; border-radius: 50%; background-color: ${safeColor(p.color)};"></span>
                 <strong>${esc(p.name)}</strong>
               </div>
               <div style="text-align: right;">
-                <div>${this.formatMoney(p.income)}</div>
+                <div>${this.formatMoney(this.getPersonIncome(p))}</div>
                 <div class="person-share">${share.toFixed(1)}% del ingreso total</div>
               </div>
             </div>
@@ -1353,8 +1143,11 @@ class FinanceApp {
     const pendingList = document.getElementById('dash-pending-list');
     if (pendingList) {
       const monthPayments = this.state.payments[this.state.currentMonth] || [];
+      // Orden: primero lo que vence antes; sin día de pago, por monto
+      const obOf = p => this.state.obligations.find(o => o.id === p.obligationId);
+      const dueDays = p => { const d = this.dueInfo(p, obOf(p)); return d ? d.days : 999; };
       const pending = monthPayments.filter(p => p.status === 'pending')
-        .sort((a, b) => (parseFloat(b.amount) || 0) - (parseFloat(a.amount) || 0));
+        .sort((a, b) => (dueDays(a) - dueDays(b)) || ((parseFloat(b.amount) || 0) - (parseFloat(a.amount) || 0)));
       const overdue = this.isPastMonth(this.state.currentMonth);
 
       if (pending.length === 0) {
@@ -1368,7 +1161,7 @@ class FinanceApp {
               <div class="row-main">
                 <div class="row-text">
                   <div class="row-title"><span class="item-title">${esc(ob.name)}</span><span class="item-badge ${overdue ? 'badge-overdue' : 'badge-pending'}">${overdue ? 'Vencido' : 'Pendiente'}</span></div>
-                  <div class="row-sub">${esc(ob.category)}</div>
+                  <div class="row-sub">${esc(ob.category)} ${this.dueTagHtml(pay, ob)}</div>
                 </div>
                 <div class="item-amount">${this.formatMoney(pay.amount)}</div>
               </div>
@@ -1385,53 +1178,41 @@ class FinanceApp {
     this.renderCharts();
   }
 
-  // ---- Helper: Calculate per-person financial summary ----
-  getPersonFinancialSummary(personId) {
-    const totalIncome = this.getTotalIncome();
+  /**
+   * Resumen de una persona en el mes visible:
+   * - totalOwed: lo que le corresponde (sus obligaciones + su % de las compartidas + gastos variables).
+   * - totalPaid: lo que realmente pagó (pagos y gastos registrados a su nombre).
+   */
+  getPersonFinancialSummary(personId, month = this.state.currentMonth) {
     const person = this.state.people.find(p => p.id === personId);
-    if (!person || totalIncome === 0) return { totalOwed: 0, totalPaid: 0, obligations: [] };
-
-    const shareRatio = parseFloat(person.income) / totalIncome;
-    const monthPayments = this.state.payments[this.state.currentMonth] || [];
+    if (!person) return { totalOwed: 0, totalPaid: 0, obligations: [] };
+    const ratio = FamiCore.ratiosForMonth(this.state.people, month)[personId] || 0;
 
     let totalOwed = 0;
     const obligations = [];
-
-    this.state.obligations
-      .filter(ob => (ob.status || 'active') === 'active')
-      .forEach(ob => {
-        const amount = parseFloat(ob.amount) || 0;
-        let personAmount = 0;
-        if (ob.responsible === personId) {
-          personAmount = amount;
-        } else if (ob.responsible === 'shared') {
-          personAmount = amount * shareRatio;
-        }
-        if (personAmount > 0) {
-          totalOwed += personAmount;
-          obligations.push({ name: ob.name, category: ob.category, amount: personAmount, id: ob.id });
-        }
-      });
-
-    let totalPaid = 0;
-    
-    monthPayments.filter(pay => pay.status === 'paid').forEach(pay => {
-      const ob = this.state.obligations.find(o => o.id === pay.obligationId);
-      if (!ob) return;
-
-      const amount = parseFloat(pay.amount) || 0;
-      
-      // Si el responsable de la obligación es la persona actual
-      if (ob.responsible === personId) {
-        totalPaid += amount;
-      } 
-      // Si la obligación es compartida, se le descuenta su parte proporcional
-      else if (ob.responsible === 'shared') {
-        totalPaid += amount * shareRatio;
+    this.getActiveObligations(month).forEach(ob => {
+      const amount = parseFloat(ob.amount) || 0;
+      const personAmount = ob.responsible === personId ? amount : (ob.responsible === 'shared' ? amount * ratio : 0);
+      if (personAmount > 0) {
+        totalOwed += personAmount;
+        obligations.push({ name: ob.name, category: ob.category, amount: personAmount, id: ob.id });
       }
     });
+    this.getMonthExpenses(month).forEach(ex => {
+      const amount = parseFloat(ex.amount) || 0;
+      if (ex.shared === false) { if (ex.paidBy === personId) totalOwed += amount; }
+      else totalOwed += amount * ratio;
+    });
 
-    return { totalOwed, totalPaid, obligations };
+    const settle = this.getSettlement(month);
+    const mine = settle.people.find(r => r.id === personId);
+    return { totalOwed, totalPaid: mine ? mine.paid : 0, obligations };
+  }
+
+  /** Liquidación del mes (quién le debe a quién), con base en los pagos realizados y gastos variables. */
+  getSettlement(month = this.state.currentMonth) {
+    return FamiCore.computeSettlement(this.state.people, this.state.obligations,
+      this.state.payments[month] || [], this.getMonthExpenses(month), FamiCore.ratiosForMonth(this.state.people, month));
   }
 
   renderPeople() {
@@ -1462,7 +1243,7 @@ class FinanceApp {
       return `
         <div class="person-card">
           <div class="person-card-header">
-            <div class="person-avatar" style="background-color:${p.color};">${esc(p.name.charAt(0).toUpperCase())}</div>
+            <div class="person-avatar" style="background-color:${safeColor(p.color)};">${esc(p.name.charAt(0).toUpperCase())}</div>
             <div class="person-meta">
               <h4>${esc(p.name)}</h4>
               <span class="person-share">Participación: ${share.toFixed(1)}% del ingreso familiar</span>
@@ -1470,17 +1251,17 @@ class FinanceApp {
           </div>
 
           <div class="person-income-row">
-            <span>💰 Ingreso Mensual:</span>
-            <strong>${curr}${parseFloat(p.income).toLocaleString('es-CO', { maximumFractionDigits: 0 })}</strong>
+            <span>💰 Ingreso de ${esc(this.formatMonthDisplay(this.state.currentMonth))}:</span>
+            <strong>${this.formatMoney(this.getPersonIncome(p))}</strong>
           </div>
 
           <div style="margin:0.75rem 0;padding:0.75rem;background:rgba(255,255,255,0.04);border-radius:8px;">
             <div style="display:flex;justify-content:space-between;margin-bottom:0.4rem;">
-              <span style="font-size:0.82rem;color:var(--text-muted)">📋 Total a pagar (mes):</span>
+              <span style="font-size:0.82rem;color:var(--text-muted)">📋 Le corresponde este mes:</span>
               <strong>${curr}${summary.totalOwed.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</strong>
             </div>
             <div style="display:flex;justify-content:space-between;margin-bottom:0.4rem;">
-              <span style="font-size:0.82rem;color:var(--text-muted)">✅ Ya pagado:</span>
+              <span style="font-size:0.82rem;color:var(--text-muted)">✅ Ha pagado (a su nombre):</span>
               <strong style="color:#22c55e;">${curr}${summary.totalPaid.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</strong>
             </div>
             <div style="display:flex;justify-content:space-between;margin-bottom:0.6rem;">
@@ -1516,6 +1297,7 @@ class FinanceApp {
       document.getElementById('ob-filter-responsible'),
       document.getElementById('ob-responsible'),
       document.getElementById('pay-paid-by'),
+      document.getElementById('ex-paid-by'),
       document.getElementById('sp-target-type')
     ];
 
@@ -1523,7 +1305,7 @@ class FinanceApp {
       if (!select) return;
       const isFilter = select.id === 'ob-filter-responsible';
       const isObligation = select.id === 'ob-responsible';
-      const isPayment = select.id === 'pay-paid-by';
+      const isPayment = select.id === 'pay-paid-by' || select.id === 'ex-paid-by';
       const isSavingsTarget = select.id === 'sp-target-type';
 
       const currentVal = select.value;
@@ -1584,10 +1366,10 @@ class FinanceApp {
         const p = this.state.people.find(x => x.id === ob.responsible);
         respName = p ? p.name : 'No asignado';
       } else {
-        const total = this.getTotalIncome();
-        if (total > 0) {
+        const ratios = FamiCore.ratiosForMonth(this.state.people, this.state.currentMonth);
+        if (this.state.people.length) {
           respBreakdown = this.state.people.map(p => {
-            const part = (p.income / total) * ob.amount;
+            const part = (ratios[p.id] || 0) * ob.amount;
             return `${esc(this.shortName(p.name))} ${this.formatMoney(part)}`;
           }).join(' · ');
         }
@@ -1672,7 +1454,7 @@ class FinanceApp {
           <div class="row-main">
             <div class="row-text">
               <div class="row-title"><span class="item-title">${esc(ob.name)}</span><span class="item-badge ${statusBadge}">${statusLabel}</span></div>
-              <div class="row-sub">${subParts.join(' · ')}</div>
+              <div class="row-sub">${subParts.join(' · ')} ${this.dueTagHtml(pay, ob)}</div>
               ${pay.notes ? `<div class="row-sub row-note">${esc(pay.notes)}</div>` : ''}
             </div>
             <div class="item-amount">${this.formatMoney(pay.amount)}</div>
@@ -1757,15 +1539,35 @@ class FinanceApp {
     const nameInput = document.getElementById('setting-household-name');
     const currInput = document.getElementById('setting-currency');
     const familyDisp = document.getElementById('app-family-name-display');
+    const name = this.state.settings.householdName || 'Mi Familia';
 
-    if (nameInput) nameInput.value = this.state.settings.householdName || 'Familia Gómez Rico';
-    if (currInput) currInput.value = this.state.settings.currency || '$';
-    if (familyDisp) familyDisp.textContent = this.state.settings.householdName || 'Familia Gómez Rico';
+    // No se sobrescribe el campo mientras alguien lo está editando
+    if (nameInput && document.activeElement !== nameInput) nameInput.value = name;
+    if (currInput && document.activeElement !== currInput) currInput.value = this.state.settings.currency || '$';
+    if (familyDisp) familyDisp.textContent = name;
 
     document.querySelectorAll('.curr-sym').forEach(el => {
       el.textContent = this.state.settings.currency || '$';
     });
+
+    const grid = document.getElementById('needs-categories-grid');
+    if (grid) {
+      const needs = this.state.settings.needsCategories || FamiCore.NEEDS_DEFAULT;
+      const cats = FamiCore.CATEGORIES.filter(c => c !== 'Pago de Deuda' && c !== 'Ahorro e Inversión');
+      grid.innerHTML = cats.map(c => `
+        <label><input type="checkbox" value="${esc(c)}" ${needs.includes(c) ? 'checked' : ''} onchange="app.toggleNeedCategory(this.value, this.checked)"> ${esc(c)}</label>`).join('');
+    }
   }
+
+  /** Marca o desmarca una categoría como "necesidad" para la regla 50/30/20. */
+  toggleNeedCategory(category, isNeed) {
+    const set = new Set(this.state.settings.needsCategories || FamiCore.NEEDS_DEFAULT);
+    if (isNeed) set.add(category); else set.delete(category);
+    this.state.settings.needsCategories = FamiCore.CATEGORIES.filter(c => set.has(c));
+    this.saveState();
+    this.render();
+  }
+
 
   // Gestión de Personas (CRUD)
   openPersonModal(id = null) {
@@ -1795,7 +1597,7 @@ class FinanceApp {
       colorVal.textContent = '#4F46E5';
     }
 
-    modal.classList.add('active');
+    this.openModal(modal.id);
   }
 
   savePerson(e) {
@@ -1803,28 +1605,53 @@ class FinanceApp {
     const id = document.getElementById('person-id').value;
     const name = document.getElementById('person-name').value.trim();
     const income = parseFloat(document.getElementById('person-income').value) || 0;
-    const color = document.getElementById('person-color').value;
-
+    const color = safeColor(document.getElementById('person-color').value);
     if (!name) return;
 
+    const thisMonth = this.getSystemMonth();
     if (id) {
       const idx = this.state.people.findIndex(p => p.id === id);
       if (idx !== -1) {
-        this.state.people[idx] = { id, name, income, color };
+        const prev = this.state.people[idx];
+        const person = { ...prev, id, name, income, color };
+        // Cambio de ingreso: se guarda desde qué mes rige, para no reescribir los meses anteriores
+        if ((parseFloat(prev.income) || 0) !== income) {
+          const hist = Array.isArray(prev.incomeHistory) && prev.incomeHistory.length
+            ? prev.incomeHistory.slice()
+            : [{ from: '0000-00', amount: parseFloat(prev.income) || 0 }];
+          const filtered = hist.filter(h => h.from !== thisMonth);
+          filtered.push({ from: thisMonth, amount: income });
+          person.incomeHistory = filtered.sort((a, b) => (a.from < b.from ? -1 : 1));
+        }
+        this.state.people[idx] = person;
       }
     } else {
       const newId = 'p_' + Math.random().toString(36).substr(2, 9);
-      this.state.people.push({ id: newId, name, income, color });
+      this.state.people.push({ id: newId, name, income, color, incomeHistory: [{ from: thisMonth, amount: income }] });
     }
 
+    // Recalcula repartos de metas compartidas con los integrantes actuales
+    this.state = this.normalizeAndMigrateState(this.state);
     this.saveState();
     this.closeModal('modal-person');
     this.render();
   }
 
-  deletePerson(id) {
-    if (!confirm('¿Está seguro de eliminar a este integrante? Se recalcularán automáticamente los aportes compartidos.')) return;
+  async deletePerson(id) {
+    const person = this.state.people.find(p => p.id === id);
+    if (!person) return;
+    const obs = this.state.obligations.filter(o => o.responsible === id).length;
+    const plans = (this.state.savingsPlans || []).filter(p => p.targetType === id).length;
+    const extra = [obs ? `• ${obs} obligación(es) a su cargo pasarán a "Compartido".` : '', plans ? `• ${plans} meta(s) individual(es) pasarán a ser familiares.` : '']
+      .filter(Boolean).join('\n');
+    const ok = await this.confirmDialog(`¿Eliminar a ${person.name}?\n\nSe recalcularán los aportes compartidos. Los pagos que ya registró se conservan.${extra ? '\n\n' + extra : ''}`,
+      { title: 'Eliminar integrante', confirmText: 'Eliminar', danger: true });
+    if (!ok) return;
     this.state.people = this.state.people.filter(p => p.id !== id);
+    this.state.obligations.forEach(o => { if (o.responsible === id) o.responsible = 'shared'; });
+    (this.state.savingsPlans || []).forEach(p => { if (p.targetType === id) p.targetType = 'shared'; });
+    this.state = this.normalizeAndMigrateState(this.state);
+    this.ensurePaymentsForCurrentMonth();
     this.saveState();
     this.render();
   }
@@ -1843,6 +1670,9 @@ class FinanceApp {
     } else {
       debtBox.classList.add('hidden');
     }
+    if (type === 'savings' && catSelect && catSelect.value === 'Vivienda') catSelect.value = 'Ahorro e Inversión';
+    const linkGroup = document.getElementById('ob-linked-plan-group');
+    if (linkGroup) linkGroup.hidden = type !== 'savings';
   }
 
   autoCalculateDebtQuota() {
@@ -1869,209 +1699,187 @@ class FinanceApp {
   }
 
   openObligationModal(id = null) {
-    const modal = document.getElementById('modal-obligation');
-    const title = document.getElementById('modal-obligation-title');
-    const idInput = document.getElementById('ob-id');
-    const nameInput = document.getElementById('ob-name');
-    const catInput = document.getElementById('ob-category');
-    const typeInput = document.getElementById('ob-type');
-    const amountInput = document.getElementById('ob-amount');
-    const respInput = document.getElementById('ob-responsible');
-    const statusInput = document.getElementById('ob-status');
-    const timingInput = document.getElementById('ob-payment-timing');
-    const finishedDateInput = document.getElementById('ob-finished-date');
-    const finishedNotesInput = document.getElementById('ob-finished-notes');
-
-    // Campos de deuda
-    const debtPurpose = document.getElementById('ob-debt-purpose');
-    const debtPrincipal = document.getElementById('ob-debt-principal');
-    const debtRate = document.getElementById('ob-debt-rate');
-    const debtRateType = document.getElementById('ob-debt-rate-type');
-    const debtTerm = document.getElementById('ob-debt-term');
-    const debtPaidTerms = document.getElementById('ob-debt-paid-terms');
-    const debtHint = document.getElementById('debt-calc-hint');
-
+    const $ = x => document.getElementById(x);
+    const ob = id ? this.state.obligations.find(x => x.id === id) : null;
+    if (id && !ob) return;
     this.updatePersonSelectOptions();
+    this.fillLinkedPlanOptions();
 
-    if (id) {
-      const ob = this.state.obligations.find(x => x.id === id);
-      if (!ob) return;
-      title.textContent = 'Editar Obligación';
-      idInput.value = ob.id;
-      nameInput.value = ob.name;
-      catInput.value = ob.category;
-      typeInput.value = ob.type || 'expense';
-      amountInput.value = ob.amount;
-      respInput.value = ob.responsible;
-      
-      if (statusInput) statusInput.value = ob.status || 'active';
-      if (timingInput) timingInput.value = ob.paymentTiming || 'anticipado';
-      if (finishedDateInput) finishedDateInput.value = ob.finishedDate || '';
-      if (finishedNotesInput) finishedNotesInput.value = ob.finishedNotes || '';
+    $('modal-obligation-title').textContent = ob ? 'Editar Obligación' : 'Agregar Obligación';
+    $('ob-id').value = ob ? ob.id : '';
+    $('ob-name').value = ob ? ob.name : '';
+    $('ob-category').value = ob ? ob.category : 'Vivienda';
+    $('ob-type').value = ob ? (ob.type || 'expense') : 'expense';
+    $('ob-amount').value = ob ? ob.amount : '';
+    $('ob-responsible').value = ob ? ob.responsible : 'shared';
+    $('ob-status').value = ob ? (ob.status || 'active') : 'active';
+    $('ob-payment-timing').value = ob ? (ob.paymentTiming || 'anticipado') : 'anticipado';
+    $('ob-start-month').value = ob ? (ob.startMonth || '') : this.state.currentMonth;
+    $('ob-due-day').value = ob && ob.dueDay ? ob.dueDay : '';
+    $('ob-linked-plan').value = ob && ob.linkedPlanId ? ob.linkedPlanId : '';
+    $('ob-finished-date').value = ob ? (ob.finishedDate || '') : '';
+    $('ob-finished-notes').value = ob ? (ob.finishedNotes || '') : '';
 
-      const dt = ob.debtDetails || {};
-      if (debtPurpose) debtPurpose.value = dt.purpose || 'Libre Inversión / Personal';
-      if (debtPrincipal) debtPrincipal.value = dt.principal || ob.amount;
-      if (debtRate) debtRate.value = dt.rate || '';
-      if (debtRateType) debtRateType.value = dt.rateType || 'EA';
-      if (debtTerm) debtTerm.value = dt.term || '';
-      if (debtPaidTerms) debtPaidTerms.value = dt.paidTerms || 0;
-      if (debtHint) debtHint.textContent = 'Parámetros cargados.';
-    } else {
-      title.textContent = 'Agregar Obligación';
-      idInput.value = '';
-      nameInput.value = '';
-      catInput.value = 'Vivienda';
-      typeInput.value = 'expense';
-      amountInput.value = '';
-      respInput.value = 'shared';
-      
-      if (statusInput) statusInput.value = 'active';
-      if (timingInput) timingInput.value = 'anticipado';
-      if (finishedDateInput) finishedDateInput.value = '';
-      if (finishedNotesInput) finishedNotesInput.value = '';
-
-      if (debtPurpose) debtPurpose.value = 'Crédito Hipotecario / Vivienda';
-      if (debtPrincipal) debtPrincipal.value = '';
-      if (debtRate) debtRate.value = '';
-      if (debtRateType) debtRateType.value = 'EA';
-      if (debtTerm) debtTerm.value = '';
-      if (debtPaidTerms) debtPaidTerms.value = 0;
-      if (debtHint) debtHint.textContent = 'Ingrese capital, tasa y plazo para autocalcular.';
-    }
+    const dt = (ob && ob.debtDetails) || {};
+    $('ob-debt-purpose').value = dt.purpose || (ob ? 'Libre Inversión / Personal' : 'Crédito Hipotecario / Vivienda');
+    $('ob-debt-principal').value = ob ? (dt.principal || ob.amount) : '';
+    $('ob-debt-rate').value = dt.rate || '';
+    $('ob-debt-rate-type').value = dt.rateType || 'EA';
+    $('ob-debt-term').value = dt.term || '';
+    $('ob-debt-paid-terms').value = dt.paidTerms || 0;
+    $('debt-calc-hint').textContent = ob ? 'Parámetros cargados.' : 'Ingrese capital, tasa y plazo para autocalcular.';
 
     this.handleObligationTypeChange();
     this.handleObligationStatusChange();
 
-    // Show/hide the quick toggle button in the modal footer
-    const toggleBtn = document.getElementById('ob-modal-toggle-btn');
+    const toggleBtn = $('ob-modal-toggle-btn');
     if (toggleBtn) {
-      if (id) {
-        const ob = this.state.obligations.find(x => x.id === id);
-        const isFinished = ob?.status === 'finished';
+      if (ob) {
+        const isFinished = ob.status === 'finished';
         toggleBtn.style.display = 'inline-flex';
-        toggleBtn.textContent = isFinished ? '\u21ba Reactivar Deuda' : '\u2713 Marcar Finalizada';
+        toggleBtn.textContent = isFinished ? '↺ Reactivar' : '✓ Marcar Finalizada';
         toggleBtn.className = isFinished ? 'btn btn-sm btn-primary' : 'btn btn-sm btn-success';
-        toggleBtn.dataset.obId = id;
+        toggleBtn.dataset.obId = ob.id;
       } else {
         toggleBtn.style.display = 'none';
       }
     }
+    this.openModal('modal-obligation');
+  }
 
-    modal.classList.add('active');
+  /** Opciones del selector "Registrar el pago en la meta de ahorro" */
+  fillLinkedPlanOptions() {
+    const sel = document.getElementById('ob-linked-plan');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">No vincular</option>' +
+      (this.state.savingsPlans || []).map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
   }
 
   handleObligationStatusChange() {
     const statusInput = document.getElementById('ob-status');
     const finishedFields = document.getElementById('finished-specific-fields');
     if (!statusInput || !finishedFields) return;
-
-    if (statusInput.value === 'finished') {
-      finishedFields.classList.remove('hidden');
-    } else {
-      finishedFields.classList.add('hidden');
-    }
+    finishedFields.classList.toggle('hidden', statusInput.value !== 'finished');
   }
 
-  toggleStatusFromModal() {
-    const toggleBtn = document.getElementById('ob-modal-toggle-btn');
-    const id = toggleBtn?.dataset.obId;
+  async toggleStatusFromModal() {
+    const id = document.getElementById('ob-modal-toggle-btn')?.dataset.obId;
     if (!id) return;
-
-    const ob = this.state.obligations.find(o => o.id === id);
-    if (!ob) return;
-
-    const isCurrentlyFinished = ob.status === 'finished';
-    const newStatus = isCurrentlyFinished ? 'active' : 'finished';
-    const msg = isCurrentlyFinished
-      ? `¿Reactivar "${ob.name}"? Volverá a contar en el presupuesto mensual.`
-      : `¿Marcar "${ob.name}" como finalizada/pagada? Dejará de contar en el presupuesto pero quedará en el historial.`;
-
-    if (confirm(msg)) {
-      ob.status = newStatus;
-      if (newStatus === 'finished' && !ob.finishedDate) {
-        ob.finishedDate = new Date().toISOString().split('T')[0];
-      }
-      this.ensurePaymentsForCurrentMonth();
-      this.saveState();
-      this.closeModal('modal-obligation');
-      this.render();
-    }
+    if (await this.toggleObligationStatus(id)) this.closeModal('modal-obligation');
   }
 
   saveObligation(e) {
     e.preventDefault();
-    const id = document.getElementById('ob-id').value;
-    const name = document.getElementById('ob-name').value.trim();
-    const category = document.getElementById('ob-category').value;
-    const type = document.getElementById('ob-type').value;
-    const amount = parseFloat(document.getElementById('ob-amount').value) || 0;
-    const responsible = document.getElementById('ob-responsible').value;
-    
-    const status = document.getElementById('ob-status')?.value || 'active';
-    const paymentTiming = document.getElementById('ob-payment-timing')?.value || 'anticipado';
-    const finishedDate = document.getElementById('ob-finished-date')?.value || '';
-    const finishedNotes = document.getElementById('ob-finished-notes')?.value || '';
-
+    const $ = x => document.getElementById(x);
+    const id = $('ob-id').value;
+    const name = $('ob-name').value.trim();
+    const type = $('ob-type').value;
+    const amount = parseFloat($('ob-amount').value) || 0;
     if (!name || amount <= 0) return;
 
     let debtDetails = null;
     if (type === 'debt') {
-      const principal = parseFloat(document.getElementById('ob-debt-principal').value) || amount;
-      const rate = parseFloat(document.getElementById('ob-debt-rate').value) || 0;
-      const rateType = document.getElementById('ob-debt-rate-type').value || 'EA';
-      const term = parseInt(document.getElementById('ob-debt-term').value) || 12;
-      const paidTerms = parseInt(document.getElementById('ob-debt-paid-terms').value) || 0;
-      const purpose = document.getElementById('ob-debt-purpose').value || 'Crédito';
-
-      debtDetails = { purpose, principal, rate, rateType, term, paidTerms };
+      debtDetails = {
+        purpose: $('ob-debt-purpose').value || 'Crédito',
+        principal: parseFloat($('ob-debt-principal').value) || amount,
+        rate: parseFloat($('ob-debt-rate').value) || 0,
+        rateType: $('ob-debt-rate-type').value || 'EA',
+        term: parseInt($('ob-debt-term').value) || 12,
+        paidTerms: Math.max(0, parseInt($('ob-debt-paid-terms').value) || 0)
+      };
+    }
+    const dueDay = parseInt($('ob-due-day').value);
+    const startMonth = FamiCore.isMonth($('ob-start-month').value) ? $('ob-start-month').value : this.state.currentMonth;
+    const existing = id ? this.state.obligations.find(o => o.id === id) : null;
+    const timing = $('ob-payment-timing').value || 'anticipado';
+    // Al pasar a "mes vencido", el primer cobro corresponde al mes anterior al de inicio
+    let start = startMonth;
+    const timingChanged = (existing ? existing.paymentTiming : 'anticipado') !== timing;
+    if (timingChanged && timing === 'vencido' && start === (existing ? existing.startMonth : this.state.currentMonth) && start >= this.state.currentMonth) {
+      start = FamiCore.addMonths(start, -1);
     }
 
-    const obData = { id: id || ('ob_' + Math.random().toString(36).substr(2, 9)), name, category, type, amount, responsible, status, finishedDate, finishedNotes, debtDetails };
+    const obData = {
+      ...(existing || {}),
+      id: id || ('ob_' + Math.random().toString(36).substr(2, 9)),
+      name,
+      category: $('ob-category').value,
+      type,
+      amount,
+      responsible: $('ob-responsible').value,
+      status: $('ob-status').value || 'active',
+      paymentTiming: timing, // antes se leía pero no se guardaba
+      startMonth: start,
+      finishedDate: $('ob-finished-date').value || '',
+      finishedNotes: $('ob-finished-notes').value || '',
+      debtDetails
+    };
+    if (dueDay >= 1 && dueDay <= 31) obData.dueDay = dueDay; else delete obData.dueDay;
+    const linked = $('ob-linked-plan').value;
+    if (type === 'savings' && linked) obData.linkedPlanId = linked; else delete obData.linkedPlanId;
+    if (obData.status === 'finished' && !obData.finishedDate) obData.finishedDate = FamiCore.todayDate();
 
-    if (id) {
-      const idx = this.state.obligations.findIndex(o => o.id === id);
-      if (idx !== -1) {
-        this.state.obligations[idx] = obData;
-      }
+    if (existing) {
+      this.state.obligations[this.state.obligations.indexOf(existing)] = obData;
     } else {
       this.state.obligations.push(obData);
     }
 
-    this.ensurePaymentsForCurrentMonth();
+    this.ensurePaymentsForCurrentMonth(); // actualiza el pendiente del mes con el nuevo monto / responsable
     this.saveState();
     this.closeModal('modal-obligation');
     this.render();
   }
 
-  toggleObligationStatus(id) {
+  /** Marca una obligación como finalizada o la reactiva. Devuelve true si se aplicó. */
+  async toggleObligationStatus(id) {
     const ob = this.state.obligations.find(o => o.id === id);
-    if (!ob) return;
-
-    const isCurrentlyFinished = ob.status === 'finished';
-    const newStatus = isCurrentlyFinished ? 'active' : 'finished';
-    const msg = isCurrentlyFinished 
-      ? `¿Reactivar la obligación "${ob.name}"? Volverá a generar cobros mensuales.`
-      : `¿Marcar "${ob.name}" como finalizada/pagada? Dejará de generar cobros mensuales pero se conservará en el historial.`;
-
-    if (confirm(msg)) {
-      ob.status = newStatus;
-      if (newStatus === 'finished' && !ob.finishedDate) {
-        ob.finishedDate = new Date().toISOString().split('T')[0];
-      }
-      this.ensurePaymentsForCurrentMonth();
-      this.saveState();
-      this.render();
-    }
+    if (!ob) return false;
+    const finishing = ob.status !== 'finished';
+    const ok = await this.confirmDialog(finishing
+      ? `¿Marcar "${ob.name}" como finalizada? Dejará de generar cobros mensuales y quedará en el historial.`
+      : `¿Reactivar "${ob.name}"? Volverá a contar en el presupuesto mensual.`,
+      { title: finishing ? 'Finalizar obligación' : 'Reactivar obligación', confirmText: finishing ? 'Finalizar' : 'Reactivar' });
+    if (!ok) return false;
+    ob.status = finishing ? 'finished' : 'active';
+    if (finishing && !ob.finishedDate) ob.finishedDate = FamiCore.todayDate();
+    if (!finishing) ob.finishedDate = '';
+    this.ensurePaymentsForCurrentMonth();
+    this.saveState();
+    this.render();
+    return true;
   }
 
-  deleteObligation(id) {
-    if (!confirm('¿Está seguro de eliminar esta obligación?')) return;
-    this.state.obligations = this.state.obligations.filter(o => o.id !== id);
-    const month = this.state.currentMonth;
-    if (this.state.payments[month]) {
-      this.state.payments[month] = this.state.payments[month].filter(p => p.obligationId !== id);
+  /**
+   * Eliminar una obligación. Si tiene pagos registrados se recomienda finalizarla (conserva el historial);
+   * si se elimina, se quitan sus pagos de TODOS los meses (antes solo del mes visible y quedaban huérfanos).
+   */
+  async deleteObligation(id) {
+    const ob = this.state.obligations.find(o => o.id === id);
+    if (!ob) return;
+    const paidCount = Object.values(this.state.payments).flat().filter(p => p && p.obligationId === id && p.status === 'paid').length;
+    if (paidCount > 0 && ob.status !== 'finished') {
+      const finish = await this.confirmDialog(
+        `"${ob.name}" tiene ${paidCount} pago(s) registrados.\n\nRecomendado: marcarla como finalizada para conservar el historial y los comprobantes.`,
+        { title: 'Eliminar obligación', confirmText: 'Marcar finalizada', cancelText: 'Eliminar de todas formas' });
+      if (finish === true) {
+        ob.status = 'finished';
+        ob.finishedDate = FamiCore.todayDate();
+        this.ensurePaymentsForCurrentMonth();
+        this.saveState();
+        this.render();
+        return;
+      }
+      if (finish === null) return; // cerró el diálogo
     }
+    const ok = await this.confirmDialog(
+      `¿Eliminar "${ob.name}"?${paidCount ? `\n\nSe borrarán también sus ${paidCount} pago(s) registrados de todos los meses.` : ''}`,
+      { title: 'Eliminar obligación', confirmText: 'Eliminar', danger: true });
+    if (!ok) return;
+    this.state.obligations = this.state.obligations.filter(o => o.id !== id);
+    Object.keys(this.state.payments).forEach(m => {
+      this.state.payments[m] = (this.state.payments[m] || []).filter(p => p.obligationId !== id);
+    });
     this.saveState();
     this.render();
   }
@@ -2097,22 +1905,25 @@ class FinanceApp {
     if (simInput) simInput.value = this.activeDebtSimulatorValue;
 
     this.renderDebtAnalysisDetails(ob);
-    modal.classList.add('active');
+    this.openModal(modal.id);
+  }
+
+  /**
+   * Simulación de un crédito DESDE HOY: parte del saldo pendiente según las cuotas ya pagadas
+   * (antes simulaba desde el capital inicial e inflaba los meses e intereses ahorrados).
+   */
+  getDebtSimulation(ob) {
+    const dt = ob.debtDetails || { purpose: ob.name, principal: ob.amount * 12, rate: 0, rateType: 'EA', term: 12, paidTerms: 0 };
+    const status = FinancialEngine.currentDebtStatus(dt);
+    const monthlyRate = status.monthlyRate;
+    const sim = FinancialEngine.simulateDebtAcceleration(status.balance, monthlyRate, Math.max(1, status.remainingTerms), this.activeDebtSimulatorValue, status.pmt);
+    this._debtOffset = status.paidTerms;
+    return { dt, monthlyRate, sim, status };
   }
 
   renderDebtAnalysisDetails(ob) {
     const curr = this.state.settings.currency;
-    const dt = ob.debtDetails || {
-      purpose: ob.name,
-      principal: ob.amount * 12,
-      rate: 18.5,
-      rateType: 'EA',
-      term: 36,
-      paidTerms: 0
-    };
-
-    const monthlyRate = FinancialEngine.convertRateToMonthly(dt.rate, dt.rateType);
-    const sim = FinancialEngine.simulateDebtAcceleration(dt.principal, monthlyRate, dt.term, this.activeDebtSimulatorValue);
+    const { dt, monthlyRate, sim, status } = this.getDebtSimulation(ob);
 
     // Actualizar KPIs superiores
     const kpiPrincipal = document.getElementById('debt-kpi-principal');
@@ -2125,13 +1936,13 @@ class FinanceApp {
     const kpiTotalCost = document.getElementById('debt-kpi-total-cost');
 
     if (kpiPrincipal) kpiPrincipal.textContent = `${curr}${dt.principal.toLocaleString('es-CO', { maximumFractionDigits: 0 })}`;
-    if (kpiPurpose) kpiPurpose.textContent = `Destino: ${dt.purpose || 'No especificado'}`;
+    if (kpiPurpose) kpiPurpose.textContent = `Saldo pendiente hoy: ${curr}${Math.round(status.balance).toLocaleString('es-CO')} · ${dt.purpose || 'Crédito'}`;
     if (kpiRate) kpiRate.textContent = `${dt.rate}% ${dt.rateType || 'E.A.'}`;
     if (kpiRateMonthly) kpiRateMonthly.textContent = `Equivalente: ${(monthlyRate * 100).toFixed(2)}% M.V.`;
     if (kpiQuota) kpiQuota.textContent = `${curr}${sim.base.originalPMT.toLocaleString('es-CO', { maximumFractionDigits: 0 })}`;
-    if (kpiTerms) kpiTerms.textContent = `${dt.paidTerms || 0} de ${dt.term} cuotas pagadas`;
+    if (kpiTerms) kpiTerms.textContent = `${status.paidTerms} de ${dt.term} cuotas pagadas · faltan ${status.remainingTerms}`;
     if (kpiInterest) kpiInterest.textContent = `${curr}${sim.base.totalInterestPaid.toLocaleString('es-CO', { maximumFractionDigits: 0 })}`;
-    if (kpiTotalCost) kpiTotalCost.textContent = `Costo total crédito: ${curr}${sim.base.totalAmountPaid.toLocaleString('es-CO', { maximumFractionDigits: 0 })}`;
+    if (kpiTotalCost) kpiTotalCost.textContent = `Falta por pagar (capital + intereses): ${curr}${sim.base.totalAmountPaid.toLocaleString('es-CO', { maximumFractionDigits: 0 })}`;
 
     // Actualizar Banner de Resultados del Simulador
     const simMonthsText = document.getElementById('sim-months-saved-text');
@@ -2228,7 +2039,7 @@ class FinanceApp {
 
     tbody.innerHTML = activeSchedule.map(row => `
       <tr>
-        <td><strong>Mes ${row.period}</strong></td>
+        <td><strong>Cuota ${row.period + (this._debtOffset || 0)}</strong></td>
         <td>${curr}${row.payment.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td>
         <td><span style="color: var(--success); font-weight: 600;">+${curr}${row.capital.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</span></td>
         <td><span style="color: var(--danger);">${curr}${row.interest.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</span></td>
@@ -2247,7 +2058,7 @@ class FinanceApp {
     }
 
     const maxPeriods = Math.max(sim.base.schedule.length, sim.accelerated.schedule.length);
-    const labels = Array.from({ length: maxPeriods }, (_, i) => `Mes ${i + 1}`);
+    const labels = Array.from({ length: maxPeriods }, (_, i) => `Cuota ${i + 1 + (this._debtOffset || 0)}`);
 
     const baseData = labels.map((_, i) => {
       const row = sim.base.schedule[i];
@@ -2307,18 +2118,10 @@ class FinanceApp {
     if (!ob) return;
 
     const curr = this.state.settings.currency;
-    const dt = ob.debtDetails || {
-      purpose: ob.name,
-      principal: ob.amount * 12,
-      rate: 18.5,
-      rateType: 'EA',
-      term: 36,
-      paidTerms: 0
-    };
+    const { dt, monthlyRate, sim, status } = this.getDebtSimulation(ob);
 
-    const monthlyRate = FinancialEngine.convertRateToMonthly(dt.rate, dt.rateType);
-    const sim = FinancialEngine.simulateDebtAcceleration(dt.principal, monthlyRate, dt.term, this.activeDebtSimulatorValue);
-
+    const famEl = document.getElementById('print-debt-family-name');
+    if (famEl) famEl.textContent = this.state.settings.householdName || '';
     document.getElementById('print-debt-date').innerHTML = `<strong>Fecha de Informe:</strong> ${new Date().toLocaleDateString('es-ES')}`;
     document.getElementById('print-debt-name-title').textContent = `1. Resumen: ${ob.name} (${dt.purpose || 'Deuda'})`;
 
@@ -2326,8 +2129,8 @@ class FinanceApp {
     if (summaryTbody) {
       summaryTbody.innerHTML = `
         <tr><td><strong>Capital Inicial:</strong></td><td>${curr}${dt.principal.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td><td><strong>Tasa de Interés:</strong></td><td>${dt.rate}% ${dt.rateType} (Tasa mes: ${(monthlyRate * 100).toFixed(2)}%)</td></tr>
-        <tr><td><strong>Plazo Original:</strong></td><td>${dt.term} meses</td><td><strong>Cuota Normal Fija:</strong></td><td>${curr}${sim.base.originalPMT.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td></tr>
-        <tr><td><strong>Intereses Normales Totales:</strong></td><td>${curr}${sim.base.totalInterestPaid.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td><td><strong>Costo Total Crédito:</strong></td><td>${curr}${sim.base.totalAmountPaid.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td></tr>
+        <tr><td><strong>Plazo / Cuotas pagadas:</strong></td><td>${dt.term} meses · ${status.paidTerms} pagadas (saldo hoy ${curr}${Math.round(status.balance).toLocaleString('es-CO')})</td><td><strong>Cuota Normal Fija:</strong></td><td>${curr}${sim.base.originalPMT.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td></tr>
+        <tr><td><strong>Intereses Pendientes (desde hoy):</strong></td><td>${curr}${sim.base.totalInterestPaid.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td><td><strong>Falta por Pagar:</strong></td><td>${curr}${sim.base.totalAmountPaid.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td></tr>
       `;
     }
 
@@ -2347,7 +2150,7 @@ class FinanceApp {
     if (schedTbody) {
       schedTbody.innerHTML = sim.accelerated.schedule.map(row => `
         <tr>
-          <td>Mes ${row.period}</td>
+          <td>Cuota ${row.period + (this._debtOffset || 0)}</td>
           <td>${curr}${row.payment.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td>
           <td>${curr}${row.capital.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td>
           <td>${curr}${row.interest.toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td>
@@ -2395,29 +2198,88 @@ class FinanceApp {
     this.tempAttachment = pay.attachment || null;
     this.renderAttachmentPreview();
 
-    document.getElementById('modal-payment').classList.add('active');
+    this.openModal('modal-payment');
   }
 
-  handleFileUpload(e) {
+  /**
+   * Comprobante adjunto. Las fotos se reducen (máx. 1600 px, JPEG) antes de guardarlas: una foto de
+   * celular de 4-8 MB queda en ~200-400 KB, cabe en el navegador y sube rápido a la nube.
+   */
+  async handleFileUpload(e) {
     const file = e.target.files[0];
     if (!file) return;
+    const cloudOn = !!(window.FamiCloud && window.FamiCloud.isConfigured());
+    const isImage = /^image\//.test(file.type) && file.type !== 'image/gif';
 
-    if (file.size > 8 * 1024 * 1024) {
-      alert('El archivo excede el tamaño máximo permitido de 8MB.');
+    if (file.size > 8 * 1024 * 1024 && !isImage) {
+      this.alertDialog('El archivo supera 8 MB. Para PDF grandes, use una versión reducida o una foto del recibo.', 'Archivo muy grande');
+      e.target.value = '';
       return;
     }
+    let data;
+    let name = file.name;
+    let type = file.type;
+    try {
+      let reducida = null;
+      if (isImage) {
+        try { reducida = await this.compressImage(file, 1600, 0.75); }
+        catch (errImg) { console.warn('No se pudo reducir la foto; se usa el archivo original', errImg); }
+      }
+      if (reducida) {
+        data = reducida;
+        type = 'image/jpeg';
+        name = name.replace(/\.(png|heic|heif|webp|bmp|jpe?g)$/i, '') + '.jpg';
+      } else if (file.size > 8 * 1024 * 1024) {
+        this.alertDialog('El archivo supera 8 MB. Use una foto más liviana o un PDF reducido.', 'Archivo muy grande');
+        e.target.value = '';
+        return;
+      } else {
+        data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+      }
+    } catch (err) {
+      console.error('Comprobante:', err);
+      this.alertDialog('No se pudo leer el archivo. Intente con otra foto o un PDF.', 'Comprobante');
+      return;
+    }
+    // Sin nube, el comprobante vive en el navegador (límite total ~5 MB)
+    const kb = Math.round(data.length * 0.75 / 1024);
+    if (!cloudOn && kb > 1500) {
+      const ok = await this.confirmDialog(`El comprobante ocupa ${kb} KB y la nube no está conectada: el navegador tiene poco espacio (unos 5 MB en total).
 
-    const reader = new FileReader();
-    reader.onload = (loadEvt) => {
-      this.tempAttachment = {
-        name: file.name,
-        type: file.type,
-        data: loadEvt.target.result
-      };
-      this.renderAttachmentPreview();
-    };
-    reader.readAsDataURL(file);
+¿Guardarlo de todas formas?`,
+        { title: 'Comprobante grande', confirmText: 'Guardar' });
+      if (!ok) { e.target.value = ''; return; }
+    }
+    this.tempAttachment = { name, type, data };
+    this.renderAttachmentPreview();
+    if (type === 'image/jpeg' && isImage && file.size > 0) this.showToast(`Foto optimizada: ${Math.round(file.size / 1024)} KB → ${kb} KB`, 'info', 3000);
   }
+
+  /** Reduce una imagen con canvas y devuelve un data URL JPEG. */
+  compressImage(file, maxSide, quality) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+          const w = Math.max(1, Math.round(img.naturalWidth * scale));
+          const h = Math.max(1, Math.round(img.naturalHeight * scale));
+          const c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          URL.revokeObjectURL(url);
+          resolve(c.toDataURL('image/jpeg', quality));
+        } catch (err) { URL.revokeObjectURL(url); reject(err); }
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Formato de imagen no compatible')); };
+      img.src = url;
+    });
+  }
+
 
   renderAttachmentPreview() {
     const container = document.getElementById('attachment-preview');
@@ -2443,66 +2305,104 @@ class FinanceApp {
     if (fileInput) fileInput.value = '';
   }
 
-  savePayment(e) {
-    e.preventDefault();
-    const payId = document.getElementById('pay-id').value;
-    const status = document.getElementById('pay-status').value;
-    const date = document.getElementById('pay-date').value;
-    const time = document.getElementById('pay-time').value;
-    const paidBy = document.getElementById('pay-paid-by').value;
-    const amount = parseFloat(document.getElementById('pay-amount').value) || 0;
-    const notes = document.getElementById('pay-notes').value.trim();
+  /**
+   * Aplica un cambio a un pago y sus efectos (único lugar donde se cambia el estado de un pago):
+   * - Obligación "mes vencido": al pagarse, el registro pasa a la hoja del mes anterior.
+   * - Deuda: al pagarse suma una cuota pagada; al revertirse la resta.
+   * - Ahorro vinculado a una meta: el monto pagado se registra como ahorro real de ese mes.
+   * - Pendiente con monto distinto al de la obligación: se marca para no sobrescribirlo.
+   * Devuelve { month, payment } con la hoja donde quedó, o null si no se encontró.
+   */
+  applyPaymentChange(month, payId, updates, returnToMonth = null) {
+    const list = this.state.payments[month] || [];
+    const idx = list.findIndex(p => p.id === payId);
+    if (idx === -1) return null;
+    const old = list[idx];
+    const ob = this.state.obligations.find(o => o.id === old.obligationId);
+    const updated = { ...old, ...updates };
+    if (updated.status !== 'paid') { updated.date = updated.date || ''; }
+    if (updated.status === 'pending' && ob) {
+      if ((parseFloat(updated.amount) || 0) !== (parseFloat(ob.amount) || 0)) updated.amountEdited = true;
+      else delete updated.amountEdited;
+    }
 
-    const monthPayments = this.state.payments[this.state.currentMonth] || [];
-    const idx = monthPayments.findIndex(p => p.id === payId);
+    let destMonth = month;
+    if (updated.status === 'paid' && old.status !== 'paid' && ob && ob.paymentTiming === 'vencido') {
+      destMonth = this.getTargetMonth(month, 'vencido');
+    } else if (updated.status !== 'paid' && old.status === 'paid' && returnToMonth && returnToMonth !== month) {
+      destMonth = returnToMonth;
+    }
 
-    if (idx !== -1) {
-      let payObj = monthPayments[idx];
-      const ob = this.state.obligations.find(o => o.id === payObj.obligationId);
-      const isVencido = ob && ob.paymentTiming === 'vencido';
+    if (destMonth !== month) {
+      list.splice(idx, 1);
+      if (!this.state.payments[destMonth]) this.state.payments[destMonth] = [];
+      const dest = this.state.payments[destMonth];
+      const dIdx = dest.findIndex(p => p.obligationId === updated.obligationId && (p.id === updated.id || p.status === 'pending'));
+      if (dIdx !== -1) dest[dIdx] = updated; else dest.push(updated);
+    } else {
+      list[idx] = updated;
+    }
 
-      // Aviso: fecha de pago de un mes distinto a la hoja que se está registrando
-      if (status === 'paid' && !isVencido && date && date.slice(0, 7) !== this.state.currentMonth) {
-        const mesFecha = this.formatMonthDisplay(date.slice(0, 7));
-        const mesHoja = this.formatMonthDisplay(this.state.currentMonth);
-        const seguir = confirm(
-          `La fecha del pago es de ${mesFecha}, pero está registrándolo en la hoja de ${mesHoja}.\n\n` +
-          `Aceptar: guardarlo en ${mesHoja} (por ejemplo, un pago atrasado de ese mes).\n` +
-          `Cancelar: revisar; cambie de mes con las flechas de "Registro de Pagos".`
-        );
-        if (!seguir) return;
+    if (ob) {
+      const wasPaid = old.status === 'paid';
+      const isPaid = updated.status === 'paid';
+      // Cuotas de deuda pagadas
+      if (ob.type === 'debt' && ob.debtDetails && wasPaid !== isPaid) {
+        const dd = ob.debtDetails;
+        dd.paidTerms = Math.max(0, Math.min(dd.term || 9999, (parseInt(dd.paidTerms) || 0) + (isPaid ? 1 : -1)));
+        if (isPaid && dd.term && dd.paidTerms >= dd.term && ob.status !== 'finished') {
+          setTimeout(() => this.showToast(`"${ob.name}": se pagó la última cuota.`, 'ok', 9000, {
+            label: 'Marcar finalizada', fn: () => this.toggleObligationStatus(ob.id)
+          }), 300);
+        }
       }
-
-      const updatedPayObj = {
-        ...payObj,
-        status,
-        date: status === 'paid' ? date : '',
-        time: status === 'paid' ? time : '',
-        paidBy: status === 'paid' ? paidBy : '',
-        amount,
-        notes,
-        attachment: this.tempAttachment
-      };
-
-      if (status === 'paid' && isVencido) {
-        // Move the payment to the previous month's ledger
-        const targetMonth = this.getTargetMonth(this.state.currentMonth, 'vencido');
-        if (!this.state.payments[targetMonth]) {
-          this.state.payments[targetMonth] = [];
-        }
-        // Check if there's already a payment for this obligation in the target month (shouldn't happen, but just in case)
-        const targetIdx = this.state.payments[targetMonth].findIndex(p => p.obligationId === ob.id);
-        if (targetIdx !== -1) {
-          this.state.payments[targetMonth][targetIdx] = updatedPayObj;
-        } else {
-          this.state.payments[targetMonth].push(updatedPayObj);
-        }
-        // Remove from current month's ledger
-        monthPayments.splice(idx, 1);
-      } else {
-        monthPayments[idx] = updatedPayObj;
+      // Ahorro vinculado a una meta
+      if (ob.type === 'savings' && ob.linkedPlanId) {
+        const delta = (isPaid ? (parseFloat(updated.amount) || 0) : 0) - (wasPaid ? (parseFloat(old.amount) || 0) : 0);
+        const ledgerMonth = isPaid ? destMonth : month;
+        const plan = (this.state.savingsPlans || []).find(p => p.id === ob.linkedPlanId);
+        const row = plan && plan.schedule.find(r => r.month === ledgerMonth);
+        if (row && delta) row.real = Math.max(0, (parseFloat(row.real) || 0) + delta);
       }
     }
+    return { month: destMonth, payment: updated };
+  }
+
+  async savePayment(e) {
+    e.preventDefault();
+    const $ = x => document.getElementById(x);
+    const payId = $('pay-id').value;
+    const status = $('pay-status').value;
+    const date = $('pay-date').value;
+    const month = this.state.currentMonth;
+    const pay = (this.state.payments[month] || []).find(p => p.id === payId);
+    if (!pay) return;
+    const ob = this.state.obligations.find(o => o.id === pay.obligationId);
+    const isVencido = ob && ob.paymentTiming === 'vencido';
+
+    if (status === 'paid' && !$('pay-paid-by').value && this.state.people.length > 1) {
+      this.showToast('Indique quién pagó (se usa para calcular quién le debe a quién).', 'error', 5000);
+      $('pay-paid-by').focus();
+      return;
+    }
+    // Aviso: fecha de pago de un mes distinto a la hoja que se está registrando
+    if (status === 'paid' && !isVencido && date && date.slice(0, 7) !== month && pay.status !== 'paid') {
+      const ok = await this.confirmDialog(
+        `La fecha del pago es de ${this.formatMonthDisplay(date.slice(0, 7))}, pero está registrándolo en la hoja de ${this.formatMonthDisplay(month)}.\n\n` +
+        `Guárdelo así si es un pago atrasado de ese mes; si no, cancele y cambie de mes con las flechas.`,
+        { title: 'Revisar el mes del pago', confirmText: `Guardar en ${this.formatMonthDisplay(month)}` });
+      if (!ok) return;
+    }
+
+    this.applyPaymentChange(month, payId, {
+      status,
+      date: status === 'paid' ? date : '',
+      time: status === 'paid' ? $('pay-time').value : '',
+      paidBy: status === 'paid' ? $('pay-paid-by').value : (pay.paidBy || ''),
+      amount: parseFloat($('pay-amount').value) || 0,
+      notes: $('pay-notes').value.trim(),
+      attachment: this.tempAttachment
+    });
 
     this.saveState();
     this.closeModal('modal-payment');
@@ -2522,7 +2422,7 @@ class FinanceApp {
     let dataUrl = att.data || null;
     if (!dataUrl && att.driveId) {
       container.innerHTML = `<p style="color: white;">Descargando comprobante desde la nube...</p>`;
-      modal.classList.add('active');
+      this.openModal(modal.id);
       try {
         if (!window.FamiCloud || !window.FamiCloud.isConfigured()) {
           throw new Error('Este comprobante está en la nube y este dispositivo no tiene la sincronización configurada.');
@@ -2560,7 +2460,7 @@ class FinanceApp {
       dlBtn.download = att.name || 'comprobante';
     }
 
-    modal.classList.add('active');
+    this.openModal(modal.id);
   }
 
   // =========================================================
@@ -2573,7 +2473,7 @@ class FinanceApp {
     const monthPayments = this.state.payments[this.state.currentMonth] || [];
 
     // Metadatos
-    document.getElementById('print-family-name').textContent = this.state.settings.householdName || 'Familia Gómez Rico';
+    document.getElementById('print-family-name').textContent = this.state.settings.householdName || 'Mi Familia';
     document.getElementById('print-report-month').textContent = this.formatMonthDisplay(this.state.currentMonth);
     document.getElementById('print-report-date').textContent = new Date().toLocaleDateString('es-ES', { year: 'numeric', month: 'long', day: 'numeric' });
 
@@ -2619,7 +2519,7 @@ class FinanceApp {
       return `
         <tr>
           <td>${esc(p.name)}</td>
-          <td>${curr}${parseFloat(p.income).toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td>
+          <td>${this.formatMoney(this.getPersonIncome(p))}</td>
           <td>${share.toFixed(1)}%</td>
         </tr>
       `;
@@ -2644,7 +2544,7 @@ class FinanceApp {
           <td>${esc(ob.category)}</td>
           <td>${typeLabel}</td>
           <td>${curr}${parseFloat(ob.amount).toLocaleString('es-CO', { maximumFractionDigits: 0 })}</td>
-          <td>${respName}</td>
+          <td>${esc(respName)}</td>
           <td style="font-weight: bold; color: ${isPaid ? 'green' : '#d97706'};">
             ${isPaid ? `Pagado (${pay.date || 'Sin fecha'})` : 'Pendiente'}
           </td>
@@ -2689,7 +2589,7 @@ class FinanceApp {
     if (curr) this.state.settings.currency = curr;
 
     this.saveState();
-    alert('Configuración guardada exitosamente.');
+    this.showToast('Configuración guardada.', 'ok');
     this.render();
   }
 
@@ -2698,7 +2598,7 @@ class FinanceApp {
   // =========================================================
   openBackupModal() {
     const m = document.getElementById('modal-backup');
-    if (m) m.classList.add('active');
+    if (m) this.openModal(m.id);
   }
 
   triggerImportFileInput() {
@@ -2728,7 +2628,7 @@ class FinanceApp {
       setTimeout(() => URL.revokeObjectURL(url), 1500);
     } catch (err) {
       console.error('Error al exportar JSON:', err);
-      alert('Hubo un inconveniente al generar la descarga. Intente la opción de copiar texto.');
+      this.alertDialog('Hubo un inconveniente al generar la descarga. Intente la opción de copiar texto.');
     }
   }
 
@@ -2773,7 +2673,7 @@ class FinanceApp {
       const dataStr = JSON.stringify(this.state, null, 2);
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(dataStr).then(() => {
-          alert('¡Copia de seguridad copiada al portapapeles! Puedes pegarla en WhatsApp, un correo o tu bloc de notas.');
+          this.alertDialog('¡Copia de seguridad copiada al portapapeles! Puedes pegarla en WhatsApp, un correo o tu bloc de notas.');
         }).catch(() => {
           this.fallbackCopyText(dataStr);
         });
@@ -2781,7 +2681,7 @@ class FinanceApp {
         this.fallbackCopyText(dataStr);
       }
     } catch (err) {
-      alert('No se pudo copiar automáticamente. Use la opción de descargar archivo JSON.');
+      this.alertDialog('No se pudo copiar automáticamente. Use la opción de descargar archivo JSON.');
     }
   }
 
@@ -2795,9 +2695,9 @@ class FinanceApp {
     textArea.select();
     try {
       document.execCommand('copy');
-      alert('¡Copia de seguridad copiada al portapapeles!');
+      this.alertDialog('¡Copia de seguridad copiada al portapapeles!');
     } catch (err) {
-      alert('No se pudo copiar automáticamente.');
+      this.alertDialog('No se pudo copiar automáticamente.');
     }
     document.body.removeChild(textArea);
   }
@@ -2815,11 +2715,11 @@ class FinanceApp {
         this.applyImportedState(imported);
       } catch (err) {
         console.error('Error al leer JSON:', err);
-        alert('Error al leer el archivo JSON. Verifique que sea un archivo de respaldo válido.');
+        this.alertDialog('Error al leer el archivo JSON. Verifique que sea un archivo de respaldo válido.');
       }
     };
     reader.onerror = () => {
-      alert('Ocurrió un error al intentar abrir el archivo en su dispositivo.');
+      this.alertDialog('Ocurrió un error al intentar abrir el archivo en su dispositivo.');
     };
     reader.readAsText(file, 'UTF-8');
   }
@@ -2830,7 +2730,7 @@ class FinanceApp {
     if (!textarea) return;
     const raw = textarea.value.trim();
     if (!raw) {
-      alert('Por favor pegue el texto del respaldo JSON en el cuadro antes de restaurar.');
+      this.alertDialog('Por favor pegue el texto del respaldo JSON en el cuadro antes de restaurar.');
       return;
     }
 
@@ -2838,7 +2738,7 @@ class FinanceApp {
       const imported = JSON.parse(raw);
       this.applyImportedState(imported);
     } catch (err) {
-      alert('El texto pegado no es un JSON válido. Asegúrese de copiar todo el contenido completo.');
+      this.alertDialog('El texto pegado no es un JSON válido. Asegúrese de copiar todo el contenido completo.');
     }
   }
 
@@ -2848,7 +2748,7 @@ class FinanceApp {
     if (!textarea) return;
     const raw = textarea.value.trim();
     if (!raw) {
-      alert('Por favor pegue el texto del respaldo JSON en el cuadro antes de restaurar.');
+      this.alertDialog('Por favor pegue el texto del respaldo JSON en el cuadro antes de restaurar.');
       return;
     }
 
@@ -2856,19 +2756,19 @@ class FinanceApp {
       const imported = JSON.parse(raw);
       this.applyImportedState(imported);
     } catch (err) {
-      alert('El texto pegado no es un JSON válido. Asegúrese de copiar todo el contenido completo.');
+      this.alertDialog('El texto pegado no es un JSON válido. Asegúrese de copiar todo el contenido completo.');
     }
   }
 
   // Validación y Aplicación de Estado Restaurado con Retrocompatibilidad Total
   async applyImportedState(imported) {
     if (!imported || typeof imported !== 'object') {
-      alert('El formato del archivo no es válido.');
+      this.alertDialog('El formato del archivo no es válido.');
       return;
     }
 
     if (!Array.isArray(imported.people) && !Array.isArray(imported.obligations)) {
-      alert('El archivo no contiene la estructura requerida de Famifinanzas (integrantes u obligaciones).');
+      this.alertDialog('El archivo no contiene la estructura requerida de Famifinanzas (integrantes u obligaciones).');
       return;
     }
 
@@ -2886,7 +2786,7 @@ class FinanceApp {
       `• Metas de ahorro adaptadas: ${plansCount}\n\n` +
       `El sistema adaptará y migrará automáticamente todos los datos a la versión más reciente de Famifinanzas garantizando total compatibilidad.`;
 
-    if (!confirm(confirmMsg)) return;
+    if (!(await this.confirmDialog(confirmMsg, { title: 'Restaurar respaldo', confirmText: 'Restaurar' }))) return;
 
     this.state = migrated;
     this.saveState();
@@ -2899,24 +2799,28 @@ class FinanceApp {
       this.showToast('Subiendo el respaldo a la nube (puede tardar si tiene comprobantes)...', 'info', 8000);
       const res = await cloud.saveNow();
       if (!res.ok) {
-        alert('El respaldo se cargó en pantalla, pero no se pudo subir a la nube: ' + res.message +
+        this.alertDialog('El respaldo se cargó en pantalla, pero no se pudo subir a la nube: ' + res.message +
           '\n\nNo cierre ni recargue la aplicación; pulse Guardar cuando haya conexión.');
         this.render();
         return;
       }
       this.saveState();
-      alert(`¡Respaldo restaurado y guardado en la nube (versión ${res.version})!\nSe cargaron ${peopleCount} integrantes, ${obCount} obligaciones y ${plansCount} metas de ahorro.`);
+      await this.alertDialog(`¡Respaldo restaurado y guardado en la nube (versión ${res.version})!\nSe cargaron ${peopleCount} integrantes, ${obCount} obligaciones y ${plansCount} metas de ahorro.`);
       location.reload();
       return;
     }
 
-    alert(`¡Copia de seguridad restaurada y adaptada exitosamente!\nSe cargaron ${peopleCount} integrantes, ${obCount} obligaciones y ${plansCount} metas de ahorro.`);
+    await this.alertDialog(`¡Copia de seguridad restaurada y adaptada exitosamente!\nSe cargaron ${peopleCount} integrantes, ${obCount} obligaciones y ${plansCount} metas de ahorro.`);
     location.reload();
   }
 
   closeModal(modalId) {
     const m = document.getElementById(modalId);
-    if (m) m.classList.remove('active');
+    if (!m || !m.classList.contains('active')) return;
+    m.classList.remove('active');
+    const back = this._modalReturnFocus;
+    this._modalReturnFocus = null;
+    if (back && back.focus && document.body.contains(back)) try { back.focus({ preventScroll: true }); } catch (e) { /* sin foco */ }
   }
 
   formatMonthDisplay(monthStr) {
@@ -3018,9 +2922,14 @@ class FinanceApp {
     if (this.charts['expByCat']) this.charts['expByCat'].destroy();
 
     const categories = {};
-    this.state.obligations.forEach(ob => {
+    this.getActiveObligations().forEach(ob => {
       const amt = parseFloat(ob.amount) || 0;
       categories[ob.category] = (categories[ob.category] || 0) + amt;
+    });
+    this.getMonthExpenses().forEach(ex => {
+      const amt = parseFloat(ex.amount) || 0;
+      const cat = ex.category || 'Varios';
+      categories[cat] = (categories[cat] || 0) + amt;
     });
 
     const labels = Object.keys(categories);
@@ -3074,59 +2983,341 @@ class FinanceApp {
     });
   }
 
+  /**
+   * Evolución de los últimos 6 meses con datos de CADA mes:
+   * ingresos (con su historial y extras), presupuesto vigente y lo realmente pagado (pagos + gastos variables).
+   * Antes usaba el ingreso de hoy para todos los meses y sumaba pagos pendientes como si fueran salidas.
+   */
+  getMonthRealOutflow(month) {
+    const paid = (this.state.payments[month] || []).filter(p => p.status === 'paid').reduce((a, p) => a + (parseFloat(p.amount) || 0), 0);
+    const variable = this.getMonthExpenses(month).reduce((a, x) => a + (parseFloat(x.amount) || 0), 0);
+    return paid + variable;
+  }
+
   renderMonthlyEvolutionChart() {
     const canvas = document.getElementById('chart-monthly-evolution');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
-
     if (this.charts['monEvol']) this.charts['monEvol'].destroy();
 
-    const [curYear, curMonth] = this.state.currentMonth.split('-').map(Number);
     const months = [];
-    for (let i = 4; i >= 0; i--) {
-      const d = new Date(curYear, curMonth - 1 - i, 1);
-      const mStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      months.push(mStr);
-    }
-
-    const labels = months.map(m => this.formatMonthDisplay(m));
-    const incomeTotal = this.getTotalIncome();
-    const incomeData = months.map(() => incomeTotal);
-    const expenseData = months.map(m => {
-      const pays = this.state.payments[m] || [];
-      return pays.reduce((a, b) => a + (parseFloat(b.amount) || 0), 0);
-    });
+    for (let i = 5; i >= 0; i--) months.push(FamiCore.addMonths(this.state.currentMonth, -i));
+    const labels = months.map(m => this.formatMonthDisplay(m).replace(/^(\w{3})\w*/, '$1'));
+    const incomeData = months.map(m => this.getTotalIncome(m));
+    const budgetData = months.map(m => this.calculateFinancialHealth(m).totalOutflow);
+    const realData = months.map(m => this.getMonthRealOutflow(m));
 
     this.charts['monEvol'] = new Chart(ctx, {
       type: 'line',
       data: {
         labels,
         datasets: [
-          {
-            label: 'Ingresos',
-            data: incomeData,
-            borderColor: '#10b981',
-            backgroundColor: 'rgba(16, 185, 129, 0.1)',
-            tension: 0.3,
-            fill: true
-          },
-          {
-            label: 'Compromisos / Salidas',
-            data: expenseData,
-            borderColor: '#ef4444',
-            backgroundColor: 'rgba(239, 68, 68, 0.1)',
-            tension: 0.3,
-            fill: true
-          }
+          { label: 'Ingresos', data: incomeData, borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.1)', tension: 0.3, fill: true },
+          { label: 'Presupuesto', data: budgetData, borderColor: '#f59e0b', borderDash: [6, 4], tension: 0.3, fill: false },
+          { label: 'Pagado real', data: realData, borderColor: '#ef4444', backgroundColor: 'rgba(239, 68, 68, 0.1)', tension: 0.3, fill: true }
         ]
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        plugins: { legend: { position: 'top' } },
-        scales: { y: { beginAtZero: true } }
+        plugins: { legend: { position: 'top' }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${this.formatMoney(c.parsed.y)}` } } },
+        scales: { y: { beginAtZero: true, ticks: { callback: v => this.formatMoney(v) } } }
       }
     });
+  }
+
+  // =========================================================
+  // GASTOS VARIABLES DEL MES (mercado extra, gastos del día a día)
+  // =========================================================
+  openExpenseModal(id = null) {
+    const $ = x => document.getElementById(x);
+    const month = this.state.currentMonth;
+    const ex = id ? this.getMonthExpenses(month).find(x => x.id === id) : null;
+    this.updatePersonSelectOptions();
+    const cat = $('ex-category');
+    if (cat && !cat.options.length) cat.innerHTML = FamiCore.CATEGORIES.filter(c => c !== 'Pago de Deuda' && c !== 'Ahorro e Inversión').map(c => `<option>${esc(c)}</option>`).join('');
+    $('modal-expense-title').textContent = ex ? 'Editar gasto variable' : 'Agregar gasto variable';
+    $('ex-id').value = ex ? ex.id : '';
+    const todayDate = FamiCore.todayDate();
+    $('ex-date').value = ex ? ex.date : (todayDate.slice(0, 7) === month ? todayDate : `${month}-01`);
+    $('ex-description').value = ex ? ex.description : '';
+    $('ex-category').value = ex ? (ex.category || 'Varios') : 'Alimentación y Mercado';
+    $('ex-amount').value = ex ? ex.amount : '';
+    $('ex-paid-by').value = ex ? (ex.paidBy || '') : (this.state.people.length === 1 ? this.state.people[0].id : '');
+    $('ex-shared').checked = ex ? ex.shared !== false : true;
+    $('ex-delete-btn').hidden = !ex;
+    this.openModal('modal-expense');
+  }
+
+  saveExpense(e) {
+    e.preventDefault();
+    const $ = x => document.getElementById(x);
+    const month = this.state.currentMonth;
+    const amount = parseFloat($('ex-amount').value) || 0;
+    const description = $('ex-description').value.trim();
+    const paidBy = $('ex-paid-by').value;
+    if (!description || amount <= 0) return;
+    if (!paidBy && this.state.people.length > 1) {
+      this.showToast('Indique quién pagó el gasto.', 'error');
+      $('ex-paid-by').focus();
+      return;
+    }
+    const id = $('ex-id').value || ('ex_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+    let date = $('ex-date').value || `${month}-01`;
+    if (date.slice(0, 7) !== month) date = `${month}-01`; // el gasto pertenece a la hoja del mes visible
+    const item = { id, date, description, category: $('ex-category').value || 'Varios', amount, paidBy, shared: $('ex-shared').checked };
+    if (!this.state.expenses) this.state.expenses = {};
+    const list = (this.state.expenses[month] || []).filter(x => x.id !== id);
+    list.push(item);
+    list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    this.state.expenses[month] = list;
+    this.saveState();
+    this.closeModal('modal-expense');
+    this.render();
+  }
+
+  async deleteExpense(id = null) {
+    const month = this.state.currentMonth;
+    id = id || document.getElementById('ex-id').value;
+    const ex = this.getMonthExpenses(month).find(x => x.id === id);
+    if (!ex) return;
+    if (!(await this.confirmDialog(`¿Eliminar el gasto "${ex.description}" por ${this.formatMoney(ex.amount)}?`, { title: 'Eliminar gasto', confirmText: 'Eliminar', danger: true }))) return;
+    this.state.expenses[month] = this.getMonthExpenses(month).filter(x => x.id !== id);
+    if (!this.state.expenses[month].length) delete this.state.expenses[month];
+    this.saveState();
+    this.closeModal('modal-expense');
+    this.render();
+  }
+
+  renderExpenses() {
+    const box = document.getElementById('expenses-list');
+    if (!box) return;
+    const list = this.getMonthExpenses();
+    const label = document.getElementById('expenses-month-label');
+    if (label) label.textContent = this.formatMonthDisplay(this.state.currentMonth);
+    if (!list.length) {
+      box.innerHTML = '<p class="muted-text">Sin gastos variables este mes. Registre aquí lo que no es una obligación fija: mercado extra, droguería, salidas, imprevistos.</p>';
+      return;
+    }
+    const nameOf = id => { const p = this.state.people.find(x => x.id === id); return p ? this.shortName(p.name) : 'Sin pagador'; };
+    const total = list.reduce((s, x) => s + (parseFloat(x.amount) || 0), 0);
+    box.innerHTML = `<div class="mini-list">${list.map(x => `
+      <div class="mini-item">
+        <div><div class="mi-title">${esc(x.description)}</div>
+          <div class="mi-sub">${esc(this.formatDateTime(x.date))} · ${esc(x.category || 'Varios')} · ${esc(nameOf(x.paidBy))}${x.shared === false ? ' · personal' : ''}</div></div>
+        <div class="mi-amount">${this.formatMoney(x.amount)}</div>
+        <button class="btn btn-ghost btn-xs" onclick="app.openExpenseModal('${esc(x.id)}')">Editar</button>
+      </div>`).join('')}</div>
+      <div class="mini-total"><span>Total gastos variables</span><span>${this.formatMoney(total)}</span></div>`;
+  }
+
+  // =========================================================
+  // INGRESOS EXTRA DEL MES (primas, bonos, ventas)
+  // =========================================================
+  openExtraIncomeModal(id = null) {
+    const $ = x => document.getElementById(x);
+    const it = id ? ((this.state.extraIncome || {})[this.state.currentMonth] || []).find(x => x.id === id) : null;
+    const sel = $('xi-person');
+    sel.innerHTML = this.state.people.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+    $('modal-extra-title').textContent = it ? 'Editar ingreso extra' : 'Agregar ingreso extra';
+    $('xi-id').value = it ? it.id : '';
+    $('xi-person').value = it ? it.personId : (this.state.people[0] || {}).id || '';
+    $('xi-description').value = it ? it.description : '';
+    $('xi-amount').value = it ? it.amount : '';
+    $('xi-delete-btn').hidden = !it;
+    this.openModal('modal-extra-income');
+  }
+
+  saveExtraIncome(e) {
+    e.preventDefault();
+    const $ = x => document.getElementById(x);
+    const month = this.state.currentMonth;
+    const amount = parseFloat($('xi-amount').value) || 0;
+    const description = $('xi-description').value.trim();
+    if (!description || amount <= 0) return;
+    const id = $('xi-id').value || ('xi_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+    if (!this.state.extraIncome) this.state.extraIncome = {};
+    const list = (this.state.extraIncome[month] || []).filter(x => x.id !== id);
+    list.push({ id, personId: $('xi-person').value, description, amount });
+    this.state.extraIncome[month] = list;
+    this.saveState();
+    this.closeModal('modal-extra-income');
+    this.render();
+  }
+
+  async deleteExtraIncome() {
+    const month = this.state.currentMonth;
+    const id = document.getElementById('xi-id').value;
+    const list = (this.state.extraIncome || {})[month] || [];
+    const it = list.find(x => x.id === id);
+    if (!it) return;
+    if (!(await this.confirmDialog(`¿Eliminar el ingreso extra "${it.description}"?`, { title: 'Eliminar ingreso', confirmText: 'Eliminar', danger: true }))) return;
+    this.state.extraIncome[month] = list.filter(x => x.id !== id);
+    if (!this.state.extraIncome[month].length) delete this.state.extraIncome[month];
+    this.saveState();
+    this.closeModal('modal-extra-income');
+    this.render();
+  }
+
+  renderExtraIncome() {
+    const box = document.getElementById('extra-income-list');
+    if (!box) return;
+    const label = document.getElementById('extra-month-label');
+    if (label) label.textContent = this.formatMonthDisplay(this.state.currentMonth);
+    const list = (this.state.extraIncome || {})[this.state.currentMonth] || [];
+    if (!list.length) {
+      box.innerHTML = '<p class="muted-text">Sin ingresos extra este mes (primas, bonos, ventas, arriendos recibidos...). Se suman al ingreso del mes sin cambiar el sueldo base ni el % de participación.</p>';
+      return;
+    }
+    const nameOf = id => { const p = this.state.people.find(x => x.id === id); return p ? p.name : '—'; };
+    const total = list.reduce((s, x) => s + (parseFloat(x.amount) || 0), 0);
+    box.innerHTML = `<div class="mini-list">${list.map(x => `
+      <div class="mini-item">
+        <div><div class="mi-title">${esc(x.description)}</div><div class="mi-sub">${esc(nameOf(x.personId))}</div></div>
+        <div class="mi-amount">${this.formatMoney(x.amount)}</div>
+        <button class="btn btn-ghost btn-xs" onclick="app.openExtraIncomeModal('${esc(x.id)}')">Editar</button>
+      </div>`).join('')}</div>
+      <div class="mini-total"><span>Total ingresos extra</span><span>${this.formatMoney(total)}</span></div>`;
+  }
+
+  // =========================================================
+  // LIQUIDACIÓN: QUIÉN LE DEBE A QUIÉN
+  // =========================================================
+  renderSettlement() {
+    const targets = [document.getElementById('dash-settlement'), document.getElementById('people-settlement')].filter(Boolean);
+    if (!targets.length) return;
+    let html;
+    if (this.state.people.length < 2) {
+      html = '<p class="muted-text">Se calcula cuando el hogar tiene dos o más integrantes.</p>';
+    } else {
+      const st = this.getSettlement();
+      const anyPaid = st.people.some(r => r.paid > 0);
+      if (!anyPaid) {
+        html = '<p class="muted-text">Aún no hay pagos registrados este mes. A medida que marquen pagos (indicando quién pagó) aquí verán si alguien puso de más.</p>';
+      } else {
+        html = st.people.map(r => `
+          <div class="settle-row">
+            <span><strong>${esc(this.shortName(r.name))}</strong> <span class="muted-text">pagó ${this.formatMoney(r.paid)} · le correspondía ${this.formatMoney(r.share)}</span></span>
+            <span class="${r.balance >= 0 ? 'settle-pos' : 'settle-neg'}">${r.balance >= 0 ? '+' : '−'}${this.formatMoney(Math.abs(r.balance))}</span>
+          </div>`).join('') +
+          (st.transfers.length
+            ? st.transfers.map(t => `<div class="settle-transfer">${esc(this.shortName(t.fromName))} le debe ${this.formatMoney(t.amount)} a ${esc(this.shortName(t.toName))}</div>`).join('')
+            : '<div class="settle-even">Están a paz y salvo: cada uno pagó lo que le correspondía.</div>');
+      }
+    }
+    targets.forEach(t => { t.innerHTML = html; });
+  }
+
+  // =========================================================
+  // VENCIMIENTOS (día de pago)
+  // =========================================================
+  /** Etiqueta de vencimiento para un pago pendiente del mes visible. */
+  dueInfo(pay, ob) {
+    if (!ob || !ob.dueDay || pay.status === 'paid') return null;
+    const month = this.state.currentMonth;
+    if (this.isPastMonth(month)) return { days: -99, cls: 'due-late', text: 'Vencido' };
+    const days = FamiCore.daysUntilDue(ob.dueDay, month);
+    if (days === null) return null;
+    if (days < 0) return { days, cls: 'due-late', text: `Venció hace ${-days} día${days === -1 ? '' : 's'}` };
+    if (days === 0) return { days, cls: 'due-late', text: 'Vence hoy' };
+    if (days <= 3) return { days, cls: 'due-soon', text: `Vence en ${days} día${days === 1 ? '' : 's'}` };
+    return { days, cls: 'due-ok', text: `Vence el ${ob.dueDay}` };
+  }
+
+  dueTagHtml(pay, ob) {
+    const d = this.dueInfo(pay, ob);
+    return d ? `<span class="due-tag ${d.cls}">${esc(d.text)}</span>` : '';
+  }
+
+  renderDueAlert() {
+    const box = document.getElementById('dash-due-alert');
+    if (!box) return;
+    const month = this.state.currentMonth;
+    if (month !== this.getTodayMonth()) { box.innerHTML = ''; return; }
+    const items = (this.state.payments[month] || []).filter(p => p.status === 'pending').map(p => {
+      const ob = this.state.obligations.find(o => o.id === p.obligationId);
+      const d = this.dueInfo(p, ob);
+      return d && d.days <= 3 ? { ob, d, p } : null;
+    }).filter(Boolean).sort((a, b) => a.d.days - b.d.days);
+    if (!items.length) { box.innerHTML = ''; return; }
+    const late = items.some(x => x.d.days <= 0);
+    const names = items.slice(0, 3).map(x => `${x.ob.name} (${x.d.text.toLowerCase()})`).join(', ');
+    box.innerHTML = `<div class="due-alert ${late ? 'is-late' : ''}" role="alert">⏰ <span>${esc(names)}${items.length > 3 ? ` y ${items.length - 3} más` : ''}</span></div>`;
+  }
+
+  // =========================================================
+  // RESUMEN ANUAL Y EXPORTACIÓN A EXCEL (CSV)
+  // =========================================================
+  getAnnualRows(year) {
+    const rows = [];
+    for (let m = 1; m <= 12; m++) {
+      const month = `${year}-${String(m).padStart(2, '0')}`;
+      const c = this.calculateFinancialHealth(month);
+      const paid = (this.state.payments[month] || []).filter(p => p.status === 'paid').reduce((a, p) => a + (parseFloat(p.amount) || 0), 0);
+      const saved = (this.state.savingsPlans || []).reduce((a, pl) => a + ((pl.schedule || []).find(r => r.month === month)?.real || 0), 0);
+      rows.push({ month, income: c.totalIncome, budget: c.totalOutflow - c.variableExpenses, paid, variable: c.variableExpenses, saved, balance: c.totalIncome - paid - c.variableExpenses });
+    }
+    return rows;
+  }
+
+  renderAnnualSummary() {
+    const box = document.getElementById('annual-summary');
+    if (!box) return;
+    const sel = document.getElementById('annual-year');
+    const years = new Set([this.state.currentMonth.slice(0, 4), this.getTodayMonth().slice(0, 4)]);
+    Object.keys(this.state.payments).concat(Object.keys(this.state.expenses || {})).forEach(m => years.add(m.slice(0, 4)));
+    const list = [...years].filter(y => /^\d{4}$/.test(y)).sort().reverse();
+    if (sel) {
+      const cur = sel.value || this.state.currentMonth.slice(0, 4);
+      sel.innerHTML = list.map(y => `<option ${y === cur ? 'selected' : ''}>${y}</option>`).join('');
+    }
+    const year = (sel && sel.value) || this.state.currentMonth.slice(0, 4);
+    const today = this.getTodayMonth();
+    // Desde el primer mes con información (no se listan meses anteriores a que el hogar empezara a registrar)
+    const firsts = [...this.state.obligations.map(o => o.startMonth), ...Object.keys(this.state.payments).filter(m => (this.state.payments[m] || []).length),
+      ...Object.keys(this.state.expenses || {}), ...Object.keys(this.state.extraIncome || {})].filter(FamiCore.isMonth).sort();
+    const first = firsts[0] || today;
+    const rows = this.getAnnualRows(year).filter(r => (r.month <= today && r.month >= first) || r.paid || r.variable);
+    if (!rows.length) { box.innerHTML = '<p class="muted-text">Sin información registrada en ' + esc(year) + '.</p>'; return; }
+    const sum = k => rows.reduce((a, r) => a + r[k], 0);
+    const f = v => this.formatMoney(v);
+    box.innerHTML = `
+      <table class="annual-table">
+        <thead><tr><th>Mes</th><th>Ingresos</th><th>Presupuesto fijo</th><th>Pagado</th><th>Gastos variables</th><th>Ahorro real</th><th>Balance</th></tr></thead>
+        <tbody>${rows.map(r => `<tr class="${r.month === this.state.currentMonth ? 'is-current' : ''}"><td>${esc(this.formatMonthDisplay(r.month))}</td><td>${f(r.income)}</td><td>${f(r.budget)}</td><td>${f(r.paid)}</td><td>${f(r.variable)}</td><td>${f(r.saved)}</td><td class="${r.balance < 0 ? 'neg' : ''}">${f(r.balance)}</td></tr>`).join('')}</tbody>
+        <tfoot><tr><td>Total ${esc(year)}</td><td>${f(sum('income'))}</td><td>${f(sum('budget'))}</td><td>${f(sum('paid'))}</td><td>${f(sum('variable'))}</td><td>${f(sum('saved'))}</td><td class="${sum('balance') < 0 ? 'neg' : ''}">${f(sum('balance'))}</td></tr></tfoot>
+      </table>`;
+  }
+
+  /** Descarga un CSV (abre en Excel) con todos los movimientos del año: pagos, gastos variables e ingresos extra. */
+  exportYearCSV(download = true) {
+    const year = document.getElementById('annual-year')?.value || this.state.currentMonth.slice(0, 4);
+    const person = id => (this.state.people.find(p => p.id === id) || {}).name || '';
+    const obMap = {};
+    this.state.obligations.forEach(o => { obMap[o.id] = o; });
+    const rows = [['Mes', 'Tipo', 'Concepto', 'Categoría', 'Estado', 'Fecha', 'Quién', 'Monto', 'Notas']];
+    const months = new Set([...Object.keys(this.state.payments), ...Object.keys(this.state.expenses || {}), ...Object.keys(this.state.extraIncome || {})]);
+    [...months].filter(m => m.startsWith(year)).sort().forEach(m => {
+      (this.state.payments[m] || []).forEach(p => {
+        const o = obMap[p.obligationId] || {};
+        rows.push([m, o.type === 'debt' ? 'Deuda' : o.type === 'savings' ? 'Ahorro' : 'Obligación', o.name || p.obligationId, o.category || '',
+          p.status === 'paid' ? 'Pagado' : 'Pendiente', p.date || '', person(p.paidBy), Math.round(parseFloat(p.amount) || 0), p.notes || '']);
+      });
+      ((this.state.expenses || {})[m] || []).forEach(x => rows.push([m, 'Gasto variable', x.description, x.category || '', 'Pagado', x.date || '', person(x.paidBy), Math.round(x.amount), x.shared === false ? 'Personal' : 'Compartido']));
+      ((this.state.extraIncome || {})[m] || []).forEach(x => rows.push([m, 'Ingreso extra', x.description, '', 'Recibido', '', person(x.personId), Math.round(x.amount), '']));
+    });
+    if (!download) return rows;
+    const blob = new Blob([FamiCore.toCSV(rows)], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `famifinanzas_${year}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    this.showToast(`Exportado: ${rows.length - 1} movimientos de ${year}.`, 'ok');
+    return rows;
   }
 
   // =========================================================
@@ -3186,7 +3377,7 @@ class FinanceApp {
     this.onSavingsMethodChange();
     this.previewSavingsPlan();
 
-    document.getElementById('modal-savings-plan').classList.add('active');
+    this.openModal('modal-savings-plan');
   }
 
   onSavingsTargetTypeChange() {
@@ -3287,7 +3478,7 @@ class FinanceApp {
           return `<tr style="border-bottom:1px solid var(--border-color);">
             <td style="padding:0.35rem 0.6rem;">${this.formatMonthDisplay(row.month)}</td>
             <td style="padding:0.35rem 0.6rem; text-align:right; font-weight:600;">${curr}${SavingsEngine.formatCOP(row.planned)}</td>
-            ${row.contributions.map((c, ci) => `<td style="padding:0.35rem 0.6rem; text-align:right; color:${this.state.people[ci]?.color || 'var(--primary)'};">${curr}${SavingsEngine.formatCOP(c)}</td>`).join('')}
+            ${this.state.people.map(per => `<td style="padding:0.35rem 0.6rem; text-align:right; color:${safeColor(per.color)};">${curr}${SavingsEngine.formatCOP((row.contributions || {})[per.id] || 0)}</td>`).join('')}
             <td style="padding:0.35rem 0.6rem; text-align:right; color:var(--text-muted);">${curr}${SavingsEngine.formatCOP(row.accumulated)}</td>
           </tr>`;
         } else {
@@ -3315,11 +3506,11 @@ class FinanceApp {
     const firstPayment = parseInt(document.getElementById('sp-first-payment').value) || 0;
     const name = document.getElementById('sp-name').value.trim() || (targetType === 'shared' ? 'Meta Familiar' : 'Meta Individual');
 
-    if (!goal || !start || !end || start > end) { alert('Completa todos los campos correctamente.'); return; }
+    if (!goal || !start || !end || start > end) { this.alertDialog('Completa todos los campos correctamente.'); return; }
 
     const months = SavingsEngine.generateMonthRange(start, end);
     const result = SavingsEngine.generatePlan(goal, months, method, firstPayment, this.state.people, targetType);
-    if (!result.valid) { alert(result.error); return; }
+    if (!result.valid) { this.alertDialog(result.error); return; }
 
     if (!this.state.savingsPlans) this.state.savingsPlans = [];
 
@@ -3430,7 +3621,7 @@ class FinanceApp {
           <div style="font-size: 3rem; margin-bottom: 0.8rem;">🎯</div>
           <h3 style="margin-bottom: 0.4rem;">No hay metas de ahorro activas</h3>
           <p class="muted-text" style="margin-bottom: 1.5rem; max-width: 450px; margin-left: auto; margin-right: auto;">
-            Establece metas de ahorro en conjunto para la familia o metas individuales para Alex o Karen.
+            Establezca metas de ahorro en conjunto para la familia o metas individuales para cada integrante.
           </p>
           <button class="btn btn-primary" onclick="app.openSavingsPlanModal('new')">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
@@ -3464,9 +3655,9 @@ class FinanceApp {
       const ratios = SavingsEngine.calculateIncomeRatios(this.state.people);
       const personSummaries = this.state.people.map((p, i) => {
         const ratio = ratios[i] || 0;
-        const totalContrib = plan.schedule.reduce((s, row) => s + (row.contributions?.[i] || 0), 0);
+        const totalContrib = plan.schedule.reduce((s, row) => s + ((row.contributions || {})[p.id] || 0), 0);
         const nextRow = plan.schedule.find(r => r.month >= today);
-        const nextContrib = nextRow ? (nextRow.contributions?.[i] || 0) : 0;
+        const nextContrib = nextRow ? ((nextRow.contributions || {})[p.id] || 0) : 0;
         return { name: p.name, color: p.color, ratio, totalContrib, nextContrib };
       });
 
@@ -3490,7 +3681,7 @@ class FinanceApp {
           <div class="metric-icon" style="background:${pColor}20;"><span style="font-size:1.1rem;">👤</span></div>
           <div class="metric-info">
             <span class="metric-label">🎯 Titular Responsable</span>
-            <span class="metric-value" style="font-size:0.95rem; color:${pColor};">${pName} (100%)</span>
+            <span class="metric-value" style="font-size:0.95rem; color:${pColor};">${esc(pName)} (100%)</span>
             <span style="font-size:0.78rem; color:var(--text-muted);">Cuota actual: ${this.formatMoney(nextContrib)}/mes</span>
           </div>
         </div>
@@ -3534,7 +3725,7 @@ class FinanceApp {
         return `<tr style="background:${isCurrentMonth ? 'var(--primary-light)' : 'transparent'}; border-bottom:1px solid var(--border-color);">
           <td style="padding:0.5rem 0.75rem; font-weight:${isCurrentMonth ? '700' : '400'};">${this.formatMonthDisplay(row.month)}${isCurrentMonth ? ' ◀' : ''}</td>
           <td style="padding:0.5rem 0.75rem; text-align:right; font-weight:600;">${curr}${SavingsEngine.formatCOP(row.planned)}</td>
-          ${row.contributions.map((c, ci) => `<td style="padding:0.5rem 0.75rem; text-align:right; color:${this.state.people[ci]?.color || 'var(--text-primary)'};">${curr}${SavingsEngine.formatCOP(c)}</td>`).join('')}
+          ${this.state.people.map(per => `<td style="padding:0.5rem 0.75rem; text-align:right; color:${safeColor(per.color)};">${curr}${SavingsEngine.formatCOP((row.contributions || {})[per.id] || 0)}</td>`).join('')}
           <td style="padding:0.5rem 0.75rem; text-align:right;">${curr}${SavingsEngine.formatCOP(row.accumulated)}</td>
           <td style="padding:0.5rem 0.75rem; text-align:right;">${realDisplay}</td>
           <td style="padding:0.5rem 0.75rem; text-align:right;">${diffDisplay}</td>
@@ -3696,7 +3887,7 @@ class FinanceApp {
     if (ctx3) {
       const isShared = !plan.targetType || plan.targetType === 'shared';
       if (isShared && this.state.people.length > 0) {
-        const totalByPerson = this.state.people.map((p, i) => plan.schedule.reduce((s, r) => s + (r.contributions?.[i] || 0), 0));
+        const totalByPerson = this.state.people.map((p, i) => plan.schedule.reduce((s, r) => s + ((r.contributions || {})[p.id] || 0), 0));
         this._savingsCharts['savings-chart-share'] = new Chart(ctx3, {
           type: 'doughnut',
           data: {
@@ -3737,7 +3928,7 @@ class FinanceApp {
         recs.push(`Para este mes (${this.formatMonthDisplay(today)}), el hogar debe ahorrar ${this.formatMoney(currentRow.planned)} en conjunto.`);
         const ratios = SavingsEngine.calculateIncomeRatios(this.state.people);
         this.state.people.forEach((p, i) => {
-          const contrib = currentRow.contributions?.[i] || 0;
+          const contrib = (currentRow.contributions || {})[p.id] || 0;
           if (contrib > 0) recs.push(`${p.name} debe aportar ${this.formatMoney(contrib)} (${((ratios[i] || 0) * 100).toFixed(1)}% del ingreso familiar).`);
         });
       } else {
@@ -3773,7 +3964,7 @@ class FinanceApp {
     document.getElementById('rsg-notes').value = row?.realNotes || '';
     document.getElementById('rsg-planned-display').textContent =
       `Mes: ${this.formatMonthDisplay(month)} | Planificado: ${this.formatMoney(planned)}`;
-    document.getElementById('modal-register-saving').classList.add('active');
+    this.openModal('modal-register-saving');
   }
 
   saveRealSaving() {
@@ -3792,8 +3983,8 @@ class FinanceApp {
     this.render();
   }
 
-  deleteSavingsPlan(planId) {
-    if (!confirm('¿Eliminar esta meta de ahorro? Se perderán todos sus datos y seguimiento.')) return;
+  async deleteSavingsPlan(planId) {
+    if (!(await this.confirmDialog('¿Eliminar esta meta de ahorro? Se perderán todos sus datos y seguimiento.', { title: 'Eliminar meta', confirmText: 'Eliminar', danger: true }))) return;
     this.state.savingsPlans = (this.state.savingsPlans || []).filter(p => p.id !== planId);
     if (this.state.savingsPlans.length > 0 && !this.state.savingsPlans.some(p => p.active)) {
       this.state.savingsPlans[0].active = true;

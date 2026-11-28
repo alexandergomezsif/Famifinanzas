@@ -80,9 +80,21 @@ La app ya trae integrada la dirección del servicio de la familia. Para entrar:
 | Dónde quedan los datos | En el Drive de la cuenta que instaló el script. Los archivos no se comparten públicamente. |
 | Quién puede leer | Quien tenga la URL **y** la clave. No publique la clave en GitHub, chats ni capturas. |
 | Clave en los dispositivos | Se guarda en el navegador de cada dispositivo conectado. Quien use ese navegador puede ver los datos. |
-| Tamaño de comprobantes | Máximo 8 MB por archivo (mismo límite que ya tenía la app). |
+| Tamaño de comprobantes | Máximo 8 MB por archivo. Desde 3.12 las fotos se reducen en el dispositivo (máx. 1600 px, JPEG) antes de subirlas: suelen quedar en 200-400 KB. |
 | Cuotas de Google | Apps Script tiene cuotas diarias de ejecución para cuentas gratuitas; para un hogar con pocos dispositivos el consumo esperado es bajo, pero los valores exactos deben verificarse en <https://developers.google.com/apps-script/guides/services/quotas>. |
 | Comprobantes reemplazados | Si cambia el adjunto de un pago, el archivo anterior permanece en Drive (no se borra automáticamente). |
+
+## Actualizar el backend a la versión 3.12 (una sola vez)
+
+La versión 3.12 de la app agrega gastos variables, ingresos extra, día de pago de las obligaciones y recordatorios por correo. La app funciona sin actualizar el backend, pero para tener todo:
+
+1. Abra el proyecto en <https://script.google.com>, reemplace el contenido de `Código.gs` por el de `google-apps-script/Code.gs` y guarde.
+2. **Implementar → Gestionar implementaciones → editar (lápiz) → Versión: Nueva versión → Implementar** (la URL no cambia).
+3. Opcional, recordatorios: seleccione la función `instalarRecordatorioDiario` y pulse **Ejecutar**. Google pedirá permiso para "ejecutar cuando usted no esté presente". Desde ese día, a las 7 a. m. (hora de Bogotá) llega un correo a los usuarios activos de la pestaña `Usuarios` **solo si** hay obligaciones con día de pago que vencen en los próximos 3 días o ya vencieron y no están marcadas como pagadas. Para apagarlo: ejecute `quitarRecordatorioDiario`.
+
+Qué cambia en la hoja `FAMIFINANZAS_DB`: pestañas nuevas `Gastos` e `IngresosExtra` (se crean solas en el siguiente guardado) y dos columnas nuevas en `Obligaciones` (`Aplica desde` y `Día de pago`). La bitácora registra también los gastos e ingresos extra.
+
+Protección durante la transición: si un celular sigue con la versión anterior de la app abierta, al guardar omite los datos nuevos. El backend 3.12 los conserva (los trata como "sin cambios") y la app 3.12 hace lo mismo al fusionar, así que no se pierden. Aun así, conviene que cada persona toque **Actualizar a la última versión** (Configuración) o la insignia de versión del encabezado.
 
 ## Recuperar una versión anterior
 
